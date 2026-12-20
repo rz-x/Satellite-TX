@@ -50,6 +50,7 @@
 *.lst
 .dep/
 /build*
+/firmware/build*/
 CMakeFiles/
 cmake-build-debug/
 

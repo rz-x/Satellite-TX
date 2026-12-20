@@ -1,0 +1,400 @@
+{
+  "_comment": "Satellite TX region table - single source of truth. Read by tools/band_check.py and tools/gen_regions_header.py (writes tx_regions.hpp). Rows with verified=false ship disabled. Sources: rfc/RF_SAFETY.md section 3. Optional per-region keys: max_bw_hz (occupied bandwidth class), max_tx_ms (one transmission), gap_factor + min_gap_ms (silence after a transmission = max(gap_factor x airtime, min_gap_ms)), lab (true = cable loopback only, never with an antenna), tx_gain_cap_db (fixed TX VGA gain cap instead of the one computed from max_erp_mw; lab rows only).",
+  "power_cap_mw_erp": 1,
+  "regions": [
+    {
+      "id": "CABLE",
+      "name": "Cable loopback (lab)",
+      "country": "any",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        },
+        {
+          "lo_hz": 868000000,
+          "hi_hz": 868600000
+        },
+        {
+          "lo_hz": 902000000,
+          "hi_hz": 928000000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "lab": true,
+      "note": "No emission; needs 60 dB attenuation path (rfc/RF_SAFETY.md section 1)."
+    },
+    {
+      "id": "CUSTOM",
+      "name": "Custom frequency (lab, cable)",
+      "country": "any",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 1000000,
+          "hi_hz": 6000000000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "lab": true,
+      "tx_gain_cap_db": 47,
+      "note": "Any frequency the HackRF can do, for scopes and analysers on a cable. The deny list still applies. No emission; needs 60 dB attenuation path (rfc/RF_SAFETY.md section 1)."
+    },
+    {
+      "id": "EU433-LP",
+      "name": "EU 433 MHz low power",
+      "country": "CEPT",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ERC 70-03 Annex 1 g2 (Mar 2024 ed.)",
+      "note": "Default bench region: 1 mW ERP, no duty-cycle limit."
+    },
+    {
+      "id": "EU433",
+      "name": "EU 433 MHz",
+      "country": "CEPT",
+      "enabled": false,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 10,
+      "duty_pct": 10,
+      "needs_callsign": false,
+      "source": "ERC 70-03 Annex 1 g1 (Mar 2024 ed.)",
+      "note": "Disabled 2026-11-16: this class only buys more power (10 mW) in exchange for extra limits. With the 1 mW bench cap EU433-LP covers the same band with no duty or bandwidth limit. Enable again only if the power cap is ever raised."
+    },
+    {
+      "id": "EU433-NB",
+      "name": "EU 433 MHz narrowband",
+      "country": "CEPT",
+      "enabled": false,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 434040000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 10,
+      "duty_pct": null,
+      "max_bw_hz": 25000,
+      "needs_callsign": false,
+      "source": "ERC 70-03 Annex 1 g3 (Mar 2024 ed.)",
+      "note": "Disabled 2026-11-16: this class only buys more power (10 mW) in exchange for extra limits. With the 1 mW bench cap EU433-LP covers the same band with no duty or bandwidth limit. Enable again only if the power cap is ever raised."
+    },
+    {
+      "id": "EU868",
+      "name": "EU 868 MHz",
+      "country": "CEPT",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 868000000,
+          "hi_hz": 868600000
+        }
+      ],
+      "max_erp_mw": 25,
+      "duty_pct": 1,
+      "needs_callsign": false,
+      "source": "ERC 70-03 Annex 1 h1.5 (Mar 2024 ed.)"
+    },
+    {
+      "id": "EU869",
+      "name": "EU 869 MHz",
+      "country": "CEPT",
+      "enabled": false,
+      "verified": false,
+      "bands": [
+        {
+          "lo_hz": 869400000,
+          "hi_hz": 869650000
+        }
+      ],
+      "max_erp_mw": 10,
+      "duty_pct": 10,
+      "needs_callsign": false,
+      "source": "ERC 70-03 Annex 1 h3 - secondary sources; verify before enabling",
+      "note": "App cap 10 mW (bench cap) although the row allows 500 mW."
+    },
+    {
+      "id": "US915",
+      "name": "US 902-928 MHz (15.249)",
+      "country": "US",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 902000000,
+          "hi_hz": 928000000
+        }
+      ],
+      "max_erp_mw": 0.45,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "47 CFR 15.249(a),(d),(e) (eCFR/LII text checked 2026-11-16; last amendment 77 FR 4914, 2012)",
+      "note": "Field strength 50 mV/m at 3 m (average) = 0.75 mW EIRP = 0.45 mW ERP; harmonics 500 uV/m; other out-of-band emissions -50 dB. Any modulation."
+    },
+    {
+      "id": "US2400",
+      "name": "US 2400-2483.5 MHz (15.249)",
+      "country": "US",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 2400000000,
+          "hi_hz": 2483500000
+        }
+      ],
+      "max_erp_mw": 0.45,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "47 CFR 15.249(a),(d),(e) (eCFR/LII text checked 2026-11-16; last amendment 77 FR 4914, 2012)",
+      "note": "Field strength 50 mV/m at 3 m (average) = 0.75 mW EIRP = 0.45 mW ERP; harmonics 500 uV/m; other out-of-band emissions -50 dB. Any modulation."
+    },
+    {
+      "id": "US433",
+      "name": "US 433 MHz periodic (15.231(e))",
+      "country": "US",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 0.0035,
+      "duty_pct": null,
+      "max_bw_hz": 1082000,
+      "max_tx_ms": 1000,
+      "gap_factor": 30,
+      "min_gap_ms": 10000,
+      "needs_callsign": false,
+      "source": "47 CFR 15.231(a),(c),(e) (eCFR/LII text checked 2026-11-16; last amendment 69 FR 71383, 2004)",
+      "note": "Periodic operation, any type of data: field strength 4400 uV/m at 3 m at 433.92 MHz (linear 1500-5000 over 260-470 MHz) = 0.0058 mW EIRP = 0.0035 mW ERP; each transmission <= 1 s, silence >= 30 x duration and >= 10 s; bandwidth <= 0.25 % of the centre frequency. App band limited to 433.05-434.79 MHz. 15.231 also allows 70-960 MHz outside the 15.205 restricted bands; not used here."
+    },
+    {
+      "id": "CA915",
+      "name": "CA 902-928 MHz (RSS-210 B.10)",
+      "country": "CA",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 902000000,
+          "hi_hz": 928000000
+        }
+      ],
+      "max_erp_mw": 0.45,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ISED RSS-210 Issue 11 (2024-06-25), Annex B.10, table B2 (checked 2026-11-16)",
+      "note": "Field strength 50 mV/m at 3 m (average) = 0.75 mW EIRP = 0.45 mW ERP; harmonics 500 uV/m; other out-of-band emissions -50 dB. Any modulation."
+    },
+    {
+      "id": "CA2400",
+      "name": "CA 2400-2483.5 MHz (RSS-210 B.10)",
+      "country": "CA",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 2400000000,
+          "hi_hz": 2483500000
+        }
+      ],
+      "max_erp_mw": 0.45,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ISED RSS-210 Issue 11 (2024-06-25), Annex B.10, table B2 (checked 2026-11-16)",
+      "note": "Field strength 50 mV/m at 3 m (average) = 0.75 mW EIRP = 0.45 mW ERP; harmonics 500 uV/m; other out-of-band emissions -50 dB. Any modulation."
+    },
+    {
+      "id": "CA433",
+      "name": "CA 433 MHz periodic (RSS-210 A.1.5)",
+      "country": "CA",
+      "enabled": true,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 0.0035,
+      "duty_pct": null,
+      "max_bw_hz": 1082000,
+      "max_tx_ms": 1000,
+      "gap_factor": 30,
+      "min_gap_ms": 10000,
+      "needs_callsign": false,
+      "source": "ISED RSS-210 Issue 11 (2024-06-25), Annex A.1.4, A.1.5, table A2 (checked 2026-11-16)",
+      "note": "Periodic operation, any type of data: field strength 4400 uV/m at 3 m at 433.92 MHz (linear 1500-5000 over 260-470 MHz) = 0.0058 mW EIRP = 0.0035 mW ERP; each transmission <= 1 s, silence >= 30 x duration and >= 10 s; bandwidth <= 0.25 % of the centre frequency. App band limited to 433.05-434.79 MHz. Same limits as US 15.231(e)."
+    },
+    {
+      "id": "AU915",
+      "name": "AU/NZ 915 MHz",
+      "country": "AU/NZ",
+      "enabled": false,
+      "verified": false,
+      "bands": [
+        {
+          "lo_hz": 915000000,
+          "hi_hz": 928000000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ACMA LIPD - secondary sources; verify before enabling"
+    },
+    {
+      "id": "AU433",
+      "name": "AU/NZ 433 MHz",
+      "country": "AU/NZ",
+      "enabled": false,
+      "verified": false,
+      "bands": [
+        {
+          "lo_hz": 433050000,
+          "hi_hz": 434790000
+        }
+      ],
+      "max_erp_mw": 25,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ACMA LIPD - from memory; verify before enabling"
+    },
+    {
+      "id": "JP920",
+      "name": "JP 920 MHz",
+      "country": "JP",
+      "enabled": false,
+      "verified": false,
+      "bands": [
+        {
+          "lo_hz": 920500000,
+          "hi_hz": 923500000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "ARIB STD-T108 - secondary sources",
+      "note": "Carrier sense mandatory; the app has no LBT -> cable only, ships disabled."
+    },
+    {
+      "id": "IN865",
+      "name": "IN 865 MHz",
+      "country": "IN",
+      "enabled": false,
+      "verified": false,
+      "bands": [
+        {
+          "lo_hz": 865000000,
+          "hi_hz": 867000000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": false,
+      "source": "WPC notification - secondary sources; verify before enabling"
+    },
+    {
+      "id": "HAM70",
+      "name": "Amateur 70 cm (opt-in)",
+      "country": "any",
+      "enabled": false,
+      "verified": true,
+      "bands": [
+        {
+          "lo_hz": 430000000,
+          "hi_hz": 435000000
+        },
+        {
+          "lo_hz": 438000000,
+          "hi_hz": 440000000
+        }
+      ],
+      "max_erp_mw": 1,
+      "duty_pct": null,
+      "needs_callsign": true,
+      "source": "national amateur licence conditions",
+      "note": "Needs callsign + periodic CW/AX.25 ID; TEST tab and non-plain payloads disabled."
+    }
+  ],
+  "deny_list": [
+    {
+      "lo_hz": 406000000,
+      "hi_hz": 406100000,
+      "why": "COSPAS-SARSAT distress"
+    },
+    {
+      "lo_hz": 108000000,
+      "hi_hz": 137000000,
+      "why": "aeronautical VHF"
+    },
+    {
+      "lo_hz": 137000000,
+      "hi_hz": 138000000,
+      "why": "satellite downlink (weather/NOAA)"
+    },
+    {
+      "lo_hz": 144000000,
+      "hi_hz": 146000000,
+      "why": "amateur 2 m (primary)"
+    },
+    {
+      "lo_hz": 400150000,
+      "hi_hz": 403000000,
+      "why": "meteorological aids (sondes)"
+    },
+    {
+      "lo_hz": 435000000,
+      "hi_hz": 438000000,
+      "why": "amateur satellite segment"
+    },
+    {
+      "lo_hz": 1525000000,
+      "hi_hz": 1660500000,
+      "why": "satellite downlinks L/S (GNSS inflow, NOAA L, Iridium, GPS L1 1559-1610)"
+    },
+    {
+      "lo_hz": 2200000000,
+      "hi_hz": 2290000000,
+      "why": "satellite downlink S-band TT&C"
+    },
+    {
+      "lo_hz": 1559000000,
+      "hi_hz": 1610000000,
+      "why": "GNSS L1 (also covered by 1525-1660.5, kept explicit)"
+    },
+    {
+      "lo_hz": 1164000000,
+      "hi_hz": 1300000000,
+      "why": "GNSS L2/L5/E5/E6 (RNSS 1164-1300 MHz)"
+    }
+  ]
+}
