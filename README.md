@@ -120,7 +120,7 @@ screen holds the frame details.
 | Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
 | Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape, or the subcarrier (`Sub`) for PCM/PSK/PM. |
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
-| Frame: ... | Opens the Data frame screen. The text and colour show the worst change: `standard`, `custom`, `non-standard` or `CORRUPTED`. With Morse and Carrier it reads `Data frame: n/a` and does nothing. |
+| Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` and does nothing. |
 | Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
 | Payload | `Text`: up to 64 characters. `File`: the first 512 bytes of any file, sent as they are. |
 | Repeat | 1 - 20 times back to back |
@@ -132,6 +132,9 @@ screen holds the frame details.
 - The summary line shows the symbol rate behind the bit rate, the airtime, the occupied
   bandwidth and the repeat count, for example `19200 Bd 213ms bw 25k x2`. With Conv it
   adds the data rate (half the bit rate) when the line has room.
+- The arrow keys move by rows: up and down go to the row above or below, left and right
+  to the field before or after in reading order. Left or up on Region goes to the back
+  button.
 - TX changes to STOP while the app sends.
 - On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
 

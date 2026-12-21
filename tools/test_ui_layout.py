@@ -69,6 +69,51 @@ def rects(header: str, labels: str = "") -> list[tuple[str, int, int, int, int]]
     return out
 
 
+def mayhem_next(rs: list, start: str, key: str) -> str | None:
+    """FocusManager::update() in firmware/common/ui_focus.cpp: the focusable
+    widget with the lowest distance score in that direction."""
+    sx, sy, sw, sh = next(r[1:] for r in rs if r[0] == start)
+    best = None
+    for name, x, y, w, h in rs:
+        if name == start:
+            continue
+        gap = {"R": x - (sx + sw), "L": sx - (x + w), "D": y - (sy + sh), "U": sy - (y + h)}[key]
+        if gap < 0:
+            continue
+        if key in "RL":
+            score = (abs((y + h // 2) - (sy + sh // 2)) + 1) ** 2 * (gap + 1)
+        else:
+            score = (abs((x + w // 2) - (sx + sw // 2)) + 1) * (gap + 1) ** 2
+        if best is None or score < best[0]:
+            best = (score, name)
+    return best[1] if best else None
+
+
+def app_key(order: list, rs: dict, focus: str, key: str, hidden: set) -> str | None:
+    """SatelliteTxView::on_key(): walk the children in add_children() order.
+    None means the key goes on to Mayhem's own search."""
+    vertical, step = key in "UD", -1 if key in "UL" else 1
+    here = rs[focus]
+    pick = None
+    i = order.index(focus) + step
+    while 0 <= i < len(order):
+        w = order[i]
+        i += step
+        if w in hidden or w not in rs:
+            continue
+        if not vertical:
+            return w
+        if rs[w][1] == here[1]:
+            continue
+        if pick and rs[w][1] != rs[pick][1]:
+            break
+        if not pick or abs(rs[w][0] - here[0]) < abs(rs[pick][0] - here[0]):
+            pick = w
+    if pick:
+        return pick
+    return None if step < 0 else focus
+
+
 def body_of(source: str, signature: str) -> str:
     at = source.index(signature)
     return first_group(source, source.index("{", at + len(signature) - 1))[0]
@@ -130,8 +175,9 @@ def main() -> int:
     for s in re.findall(r"text_hint\.set\(\"([^\"]*)\"", source):
         check(f"hint '{s}' fits a line", len(s) <= 30)
     for s in strings("level_words"):
-        check(f"'Frame: {s}' fits button_frame", len("Frame: " + s) <= widths["button_frame"])
         check(f"'4096/4096 b {s}' fits a line", len("4096/4096 b " + s) <= 30)
+    for s in strings("profiles", satcore) + ["Manual"]:
+        check(f"'Frame: {s}' fits button_frame", len("Frame: " + s) <= widths["button_frame"])
     for s in strings("outcome_words"):
         check(f"'{s}' fits a line", len(s) <= 30)
 
@@ -155,6 +201,58 @@ def main() -> int:
     paint = body_of(source, "void FrameRows::paint(Painter& painter)")
     check(f"Data frame: {most} rows on {visible} lines scroll with the selection",
           most <= visible or ("top_ + visible_rows" in paint and "selected_ < top_" in paint))
+
+    # Arrow keys: every field of the main screen can be reached. Mayhem's
+    # own search alone skips some (a full-width button scores better than
+    # a narrow field beside it), so the app moves the focus by a grid.
+    focusable = [r for r in rs if re.search(rf"\n    (OptionsField|NumberField|Button|Checkbox|FrequencyField) {r[0]}\{{", main_part)]
+    names = [r[0] for r in focusable]
+    f, seen = names[0], [names[0]]
+    while (f := mayhem_next(focusable, f, "D")) is not None:
+        seen.append(f)
+    print(f"  Down from the top with Mayhem's search alone skips: {', '.join(n for n in names if n not in seen)}")
+    on_key = body_of(source, "bool SatelliteTxView::on_key(const KeyEvent key)")
+    check("the arrows walk the children and skip hidden and unfocusable ones",
+          "children()" in on_key and "w->hidden() || !w->focusable()" in on_key)
+    ctor_src = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):]
+    order = re.findall(r"&(\w+)", re.search(r"add_children\(\{(.*?)\}\);", ctor_src, re.S).group(1))
+    where = {r[0]: (r[1], r[2]) for r in focusable}
+    reading = sorted(names, key=lambda c: (where[c][1], where[c][0]))
+    check("the focusable widgets are added in reading order", [c for c in order if c in where] == reading)
+    # deviation is hidden for the PSK family and CW, shown for FSK, AFSK and PM
+    for hidden in (set(), {"field_deviation"}):
+        shown = [c for c in reading if c not in hidden]
+        what = "with deviation" if not hidden else "without deviation"
+        f, right = shown[0], [shown[0]]
+        while (n := app_key(order, where, f, "R", hidden)) not in (None, f):
+            f = n
+            right.append(f)
+        check(f"{what}: Right from the top visits every field once, in reading order", right == shown)
+        f, left = shown[-1], [shown[-1]]
+        while (n := app_key(order, where, f, "L", hidden)) is not None:
+            f = n
+            left.append(f)
+        check(f"{what}: Left from TX visits every field back to Region", left == shown[::-1])
+        lines = sorted({where[c][1] for c in shown})
+        for c in shown:
+            for key in "UD":
+                n = app_key(order, where, c, key, hidden)
+                row = lines.index(where[c][1]) + (1 if key == "D" else -1)
+                if n is None:
+                    check(f"{what}: only the top row hands Up on to Mayhem (to the back button)", row < 0)
+                elif n == c:
+                    check(f"{what}: only the bottom row stays on Down", row >= len(lines))
+                else:
+                    near = min((abs(where[x][0] - where[c][0]), where[x][0]) for x in shown if where[x][1] == lines[row])
+                    check(f"{what}: {key} from {c} goes to the nearest field of the next row ({n})",
+                          where[n][1] == lines[row] and abs(where[n][0] - where[c][0]) == near[0])
+            check(f"{what}: Left from {c} hands on to Mayhem only on Region",
+                  (app_key(order, where, c, "L", hidden) is None) == (c == shown[0]))
+    enc = body_of(source, "bool SatelliteTxView::on_encoder(const EncoderEvent delta)")
+    check("the encoder on the Frame button steps the profile (as on the Data frame screen)",
+          "button_frame.has_focus()" in enc and "row_step(Row::Profile, delta)" in enc and "tx_active" in enc)
+    check("the Frame button shows the profile", '"Frame: " + row_value(Row::Profile)' in source)
+    check("no profile on Morse and Carrier", "framed() || is_prbs(" in enc and '"Data frame: n/a"' in source)
 
     # Modulation table and presets: the count matches, each preset points at
     # its own modulation, and a rate in its name is the bit rate.
