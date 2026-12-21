@@ -1,20 +1,30 @@
 # Satellite TX
 
-Satellite modulation lab tool for the HackRF One with a PortaPack. It is an app for the
-[PortaPack Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) firmware that sends
-test signals with the modulations, framings and codes that amateur and professional
-satellites use, so you can check a receiver, a decoder or a scope setup without waiting for a pass.
+A PortaPack Mayhem app that makes a HackRF One sound like a satellite. It sends short test
+bursts with the modulations, framings and codes real satellite links use, so you can check a
+receiver, a decoder or a whole analysis chain without waiting for a pass.
 
-Satellite TX is built to simulate satellite transmissions. It is not a general-purpose
-signal generator. The modulations, the CCSDS and AX.25 framings, the FEC, Doppler
-and the error injection are there because satellite links use them, hence the name. It was
-written to test RFCore, the processing engine of SSIFT (Satellite Signal Intelligence
-Forensic Toolkit).
+Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://rdnsec.info/projects/satellite-tx/)
 
-The app lives in
-`firmware/application/external/satellite_tx/` and the modulator in
-`firmware/baseband/proc_satellite_tx.cpp`. The branch `satellite-tx` holds the app on top
-of upstream `next`.
+![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
+
+<p>
+  <img src="docs/images/satellite-tx/main-screen.png" alt="Satellite TX main screen" width="240">
+  &nbsp;&nbsp;
+  <img src="docs/images/satellite-tx/data-frame.png" alt="Data frame screen with the Bad CRC profile" width="240">
+</p>
+
+## Why
+
+Satellite TX is not a do-everything signal generator. It does one job: sound like a satellite.
+The modulations, the CCSDS and AX.25 framing, the FEC, the Doppler and the bit errors a weak
+downlink brings with it are all cut to that shape, hence the name. It was written to test
+RFCore, the analysis engine of SSIFT (Satellite Signal Intelligence Forensic Toolkit).
+
+To test an analyser you need signals where you know exactly what went in. Recordings from orbit
+don't come with an answer key, and a satellite won't repeat a frame because you asked nicely.
+A lot can be simulated on a PC, and the final exam is a live satellite. Satellite TX covers the
+step in between: a real transmitter on the desk, a real receiver next to it.
 
 What you get:
 
@@ -36,6 +46,19 @@ keeps the modulations and framings that satellites use most often. Removed for s
 32APSK, pi/4-DQPSK, 4FSK, RRC 0.2 and 0.5, Gauss BT 0.3, CCSDS TC with BCH, AX100,
 Doppler on CW and frames per burst. They may come back if space allows.
 
+## Where the code is
+
+| Part | Path |
+| --- | --- |
+| App (UI, framing, coding, region limits) | `firmware/application/external/satellite_tx/` |
+| Modulator on the M4 | `firmware/baseband/proc_satellite_tx.cpp` |
+| Shared types and message | `firmware/common/satellite_tx_types.hpp`, `firmware/common/message.hpp` |
+| PC checks and table generators | `tools/` |
+| Region data and RF safety notes | `rfc/` |
+
+Branch `satellite-tx-dev` (this one) has the app, the docs and the PC checks. Branch
+`satellite-tx` has only the firmware changes on top of upstream `next`, ready for a pull request.
+
 ## What it sends
 
 You choose the modulation, the bit rate, the pulse shape, the framing and the coding
@@ -45,10 +68,10 @@ rates; the Bitrate field offers each of them times the bits per symbol of the mo
 
 | Modulation | Symbol rate | Shape | Bandwidth used by the guard |
 | --- | --- | --- | --- |
-| FSK | 1000 - 200000 Bd | none, Gauss BT 0.5 | Carson (2 x dev + rate), x 1.25 without Gauss |
+| FSK | 1000 - 200000 Bd (100000 with Gauss) | none, Gauss BT 0.5 | Carson (2 x dev + rate), x 1.25 without Gauss |
 | AFSK (Bell 202) | 1200 Bd | none | 2 x (dev + 3400 Hz) |
-| BPSK, QPSK, DQPSK, OQPSK | 1000 - 100000 Bd | half-cosine, RRC 0.35 | 3.2 x rate (half-cosine), 1.35 x rate (RRC) |
-| 8PSK, 16APSK, 16QAM | 1000 - 100000 Bd | as above | as above |
+| BPSK, QPSK, DQPSK, OQPSK | 1000 - 100000 Bd (64000 with RRC) | half-cosine, RRC 0.35 | 3.2 x rate (half-cosine), 1.35 x rate (RRC) |
+| 8PSK, 16APSK, 16QAM | 1000 - 100000 Bd (38400 with RRC) | as above | as above |
 | PCM/PM (direct) | 1000 - 100000 Bd | none | 2 x (m + 1) x rate |
 | PCM/PSK/PM (subcarrier) | 1000 - 100000 Bd | subcarrier 2, 4, 8, 16 or 32 x rate, 300 kHz at most | 2 x (m + 1.2) x (subcarrier + rate) |
 | CW | 5 - 50 Bd | none | 500 Hz |
