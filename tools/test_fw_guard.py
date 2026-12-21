@@ -46,7 +46,7 @@ static_assert(check_frequency(433920000, 0, region_count) == Verdict::BadRegion)
 static_assert(tx_gain_cap_db(region_count) == 0);
 
 // CUSTOM: anything from 1 MHz to 6 GHz on a cable, the deny list still wins
-static_assert(regions[custom].cable && regions[region_of("CABLE")].cable && !regions[eu433].cable);
+static_assert(regions[custom].lab && !regions[eu433].lab);
 static_assert(tx_gain_cap_db(custom) == 47);
 static_assert(check_frequency(10000000, 12000, custom) == Verdict::Allowed);
 static_assert(check_frequency(5800000000LL, 12000, custom) == Verdict::Allowed);
@@ -92,9 +92,19 @@ int main(int argc, char** argv) {
             m.add(5000, 200, r);
             bad += m.wait_ms(15199, 200, r) != 1;        // minimum 10 s
             bad += m.wait_ms(15200, 200, r) != 0;
-            bad += m.wait_ms(5300, 200, eu433) != 0;     // other region: no gap
+            bad += m.wait_ms(5300, 200, eu433) != 9900;  // other region: the last burst still owes its gap
+            bad += m.wait_ms(15200, 200, eu433) != 0;
+            for (uint8_t o = 0; o < region_count; o++)     // e.g. US433 -> CA433
+                bad += m.wait_ms(5300, 200, o) != 9900;
+            TxAccount e;
+            e.add(5000, 200, eu433);
+            bad += e.wait_ms(5300, 200, r) != 0;         // EU433 owes no gap
         }
-        bad += duty_budget_ms(0) != 0;                          // CABLE: no limit
+        // the app's own stop when the baseband's "done" is lost
+        bad += tx_overdue(1499, 1000, 0) || !tx_overdue(1500, 1000, 0);
+        bad += tx_overdue(61499, 1000, 60000) || !tx_overdue(61500, 1000, 60000);
+        bad += tx_overdue(100, 0xFFFFFF00u, 60000) || !tx_overdue(60400, 0xFFFFFF00u, 60000);  // tick wrap
+        bad += duty_budget_ms(0) != 0;                          // CUSTOM: no limit
         bad += check_tx(868300000, 12000, eu868, 36001) != Verdict::DutyCycle;
         bad += check_tx(433920000, 12000, eu433, 60001) != Verdict::TooLong;
         bad += check_tx(433920000, 12000, eu433, 60000) != Verdict::Allowed;
@@ -104,7 +114,7 @@ int main(int argc, char** argv) {
             for (int64_t f = 0; f < 6500000000LL; f += 7654321) {
                 const int64_t c = clamp_to_region(f, 12000, r);
                 if (check_frequency(c, 12000, r) == Verdict::OutOfBand) bad++;
-                if (!regions[r].cable && check_frequency(c, 12000, r) != Verdict::Allowed) bad++;
+                if (!regions[r].lab && check_frequency(c, 12000, r) != Verdict::Allowed) bad++;
             }
         bad += clamp_to_region(433920000, 12000, eu433) != 433920000;  // in band: unchanged
         bad += clamp_to_region(1575420000, 12000, custom) != 1575420000;  // in band, denied: unchanged
@@ -118,6 +128,42 @@ int main(int argc, char** argv) {
                     if (c % channel_step_hz != 0 || check_frequency(c, bw, r) != Verdict::Allowed) bad++;
                 }
         bad += snap_to_region(434789750, 500, eu433) != 434785000;
+
+        // Doppler: both ends of the walk are checked
+        auto swept = [](int64_t f, int32_t offset, int32_t drift, uint32_t ms, uint8_t r) {
+            const Sweep s = sweep(f, 12000, offset, drift, ms);
+            return check_frequency(s.freq_hz, s.bw_hz, r);
+        };
+        bad += sweep(433920000, 12000, 0, 0, 60000).freq_hz != 433920000 || sweep(433920000, 12000, 0, 0, 60000).bw_hz != 12000;
+        uint8_t sar = deny_count;
+        for (uint8_t i = 0; i < deny_count; i++)
+            if (hz(deny_list[i].lo_khz) <= 406050000 && hz(deny_list[i].hi_khz) >= 406050000) sar = i;
+        bad += sar == deny_count;
+        const int64_t below = hz(deny_list[sar].lo_khz) - 6000 - 2000;  // signal ends 2 kHz under the band
+        bad += swept(below, 0, 0, 10000, custom) != Verdict::Allowed;
+        bad += swept(below, 0, 300, 10000, custom) != Verdict::Denied;     // walks 3 kHz up into it
+        bad += swept(below, 0, 1999, 1000, custom) != Verdict::Allowed;    // odd walk, ends 1 Hz short
+        bad += swept(below, 0, 2000, 1000, custom) != Verdict::Denied;     // ends on the edge
+        bad += swept(below, 1, 1999, 1000, custom) != Verdict::Denied;     // odd walk that ends on the edge
+        bad += swept(below, 2000, 0, 1000, custom) != Verdict::Denied;     // starts on the edge
+        bad += swept(below, -1000, -300, 60000, custom) != Verdict::Allowed;  // walks away
+        bad += swept(below + 30000, 0, -400, 60000, custom) != Verdict::Denied;  // starts above, walks down across it
+        int64_t top = 0;
+        for (uint8_t i = 0; i < regions[eu433].band_count; i++)
+            if (hz(regions[eu433].bands[i].lo_khz) <= 433920000 && hz(regions[eu433].bands[i].hi_khz) >= 433920000)
+                top = hz(regions[eu433].bands[i].hi_khz) - 6000 - 1000;  // 1 kHz under the top edge
+        bad += swept(top, 0, 0, 30000, eu433) != Verdict::Allowed;
+        bad += swept(top, 0, 33, 30000, eu433) != Verdict::Allowed;        // 990 Hz up
+        bad += swept(top, 0, 34, 30000, eu433) != Verdict::OutOfBand;      // 1020 Hz up: past the edge
+        bad += swept(top, 1001, 0, 30000, eu433) != Verdict::OutOfBand;
+        bad += swept(top, 0, -200, 30000, eu433) != Verdict::Allowed;
+        {
+            const Sweep s = sweep(top, 12000, 0, 34, 30000);
+            bad += check_tx(s.freq_hz, s.bw_hz, eu433, 30000) != Verdict::OutOfBand;
+            // the clamp pulls the whole walk back inside
+            const int64_t c = snap_to_region(s.freq_hz, s.bw_hz, eu433);
+            bad += check_frequency(c, s.bw_hz, eu433) != Verdict::Allowed;
+        }
         bad += snap_to_region(433920000, 28800, eu433) != 433920000;
         printf("%d\n", bad);
         return 0;
@@ -178,7 +224,7 @@ def main() -> int:
 
     diffs = 0
     for (idx, rid, f, bw), verdict in zip(cases, out):
-        # the firmware has no ERP input: compare the frequency rules in CABLE mode
+        # the firmware has no ERP input: compare the frequency rules without an ERP
         py_ok, reason = check(f, rid, table, "CABLE", None, bw if bw else None)
         fw_ok = verdict == "0"
         if py_ok != fw_ok:
@@ -194,7 +240,7 @@ def main() -> int:
         print(f"FAIL duty-cycle / airtime / clamp checks: {duty} wrong")
         failures += 1
     else:
-        print("PASS duty-cycle account, airtime cap, clamp")
+        print("PASS duty-cycle account, airtime cap, clamp, Doppler walk")
 
     print()
     if failures:

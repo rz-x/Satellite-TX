@@ -23,6 +23,12 @@ MAX_BANDS = 3
 NAME_LEN = 9  # 8 characters + NUL
 
 
+def khz(hz):
+    if hz % 1000:
+        raise SystemExit(f"band edge {hz} Hz is not a whole kHz")
+    return hz // 1000
+
+
 def firmware_regions(table: dict) -> list[dict]:
     return [
         r for r in table["regions"]
@@ -47,9 +53,10 @@ def render(table: dict) -> str:
         "",
         "namespace ui::external_app::satellite_tx::guard {",
         "",
+        "// kHz: every edge is a whole kHz, and 32 bits keep the table small",
         "struct Band {",
-        "    uint64_t lo_hz;",
-        "    uint64_t hi_hz;",
+        "    uint32_t lo_khz;",
+        "    uint32_t hi_khz;",
         "};",
         "",
         "struct Region {",
@@ -58,7 +65,7 @@ def render(table: dict) -> str:
         "    uint8_t band_count;",
         "    uint32_t max_bw_hz;  // 0 = no class limit",
         "    uint8_t duty_pct;    // 0 = no duty-cycle limit",
-        "    bool cable;          // lab row: cable loopback, no antenna",
+        "    bool lab;            // bench row: the RF amp is allowed here",
         "    uint16_t max_tx_ms;  // one transmission; 0 = app cap (60 s)",
         "    uint8_t gap_factor;  // silence >= gap_factor x airtime; 0 = none",
         "    uint16_t min_gap_ms; // silence >= min_gap_ms; 0 = none",
@@ -74,7 +81,7 @@ def render(table: dict) -> str:
             raise SystemExit(f"region id '{r['id']}' is longer than {NAME_LEN - 1} characters")
         if len(r["bands"]) > MAX_BANDS:
             raise SystemExit(f"region '{r['id']}' has more than {MAX_BANDS} bands")
-        bands = ", ".join(f"{{{b['lo_hz']}ull, {b['hi_hz']}ull}}" for b in r["bands"])
+        bands = ", ".join(f"{{{khz(b['lo_hz'])}u, {khz(b['hi_hz'])}u}}" for b in r["bands"])
         out.append(
             f"    {{\"{r['id']}\", {{{bands}}}, {len(r['bands'])}, "
             f"{r.get('max_bw_hz') or 0}u, {r.get('duty_pct') or 0}, "
@@ -91,7 +98,7 @@ def render(table: dict) -> str:
         "inline constexpr Band deny_list[deny_count] = {",
     ]
     for d in table["deny_list"]:
-        out.append(f"    {{{d['lo_hz']}ull, {d['hi_hz']}ull}},  // {d['why']}")
+        out.append(f"    {{{khz(d['lo_hz'])}u, {khz(d['hi_hz'])}u}},  // {d['why']}")
     out += [
         "};",
         "",

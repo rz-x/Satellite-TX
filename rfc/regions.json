@@ -3,34 +3,8 @@
   "power_cap_mw_erp": 1,
   "regions": [
     {
-      "id": "CABLE",
-      "name": "Cable loopback (lab)",
-      "country": "any",
-      "enabled": true,
-      "verified": true,
-      "bands": [
-        {
-          "lo_hz": 433050000,
-          "hi_hz": 434790000
-        },
-        {
-          "lo_hz": 868000000,
-          "hi_hz": 868600000
-        },
-        {
-          "lo_hz": 902000000,
-          "hi_hz": 928000000
-        }
-      ],
-      "max_erp_mw": 1,
-      "duty_pct": null,
-      "needs_callsign": false,
-      "lab": true,
-      "note": "No emission; needs 60 dB attenuation path (rfc/RF_SAFETY.md section 1)."
-    },
-    {
       "id": "CUSTOM",
-      "name": "Custom frequency (lab, cable)",
+      "name": "Custom frequency (lab)",
       "country": "any",
       "enabled": true,
       "verified": true,
@@ -303,7 +277,7 @@
       "duty_pct": null,
       "needs_callsign": false,
       "source": "ARIB STD-T108 - secondary sources",
-      "note": "Carrier sense mandatory; the app has no LBT -> cable only, ships disabled."
+      "note": "Carrier sense mandatory; the app has no LBT -> ships disabled."
     },
     {
       "id": "IN865",

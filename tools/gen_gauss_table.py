@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 HEADER = REPO / "firmware" / "baseband" / "satellite_tx_gauss.hpp"
 POINTS = 64
 SCALE = 16384
-BTS = (("bt05", 0.5), ("bt03", 0.3))
+BTS = (("bt05", 0.5),)  # BT 0.3 was removed for space
 
 
 def pulse(bt: float) -> list[int]:

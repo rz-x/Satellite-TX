@@ -36,7 +36,6 @@ shows the rows that are enabled there.
 | CA915 | 902-928 MHz, 50 mV/m at 3 m | ISED RSS-210 Issue 11 (2024-06-25), B.10, table B2 | checked 2026-11-16 |
 | CA2400 | 2400-2483.5 MHz, 50 mV/m at 3 m | RSS-210 Issue 11, B.10, table B2 | checked 2026-11-16 |
 | CA433 | 433.05-434.79 MHz, same numbers as US433 | RSS-210 Issue 11, A.1.4, A.1.5, table A2 | checked 2026-11-16 |
-| CABLE | the licence-free bands above, into an attenuator | no emission | always available |
 | CUSTOM | 1 MHz - 6 GHz minus the protected bands, into an attenuator | no emission | always available |
 
 - ERC 70-03 is re-issued with amendments and countries implement it differently. Check the
@@ -48,8 +47,56 @@ shows the rows that are enabled there.
 
 ## What the app enforces
 
-- The whole signal stays inside a band of the region.
-- TX gain cap per region; the RF amp works only in `CABLE` and `CUSTOM`.
+- The whole signal stays inside a band of the region. The app takes the occupied bandwidth
+  from the modulation, rate, shape, deviation and line code (formulas in the README). Each
+  formula holds at least 99 % of the power; `tools/test_proc_satellite_tx.py` measures this
+  on the modulator output.
+- Airtime counts the coded bits (Conv and its flush tail, Bi-phase), every repeat and the
+  RRC tail. The baseband refuses a burst over 60 s on its own as well.
+- The guard gets the 99 % bandwidth. For RRC the -40 dBc span is wider (about 2.2 x the
+  symbol rate at alpha 0.35), so keep a margin to the band edge.
+- A region change during a burst stops it. If the baseband's end message is lost, the app
+  stops the radio 500 ms after the planned airtime.
+- The silent period after a US433 or CA433 burst applies after a switch to any region.
+- Rate limits, in the app and again in the baseband: at most 100000 Bd for the PSK, APSK,
+  QAM and PM modulations and 200000 Bd for FSK, only 1200 Bd for AFSK, 5 - 50 Bd for CW.
+  The screen shows the bit rate (symbol rate x bits per symbol); the limits are on the
+  symbol rate. The baseband refuses any other setup and sends nothing.
+- Doppler moves the carrier: it starts at the offset (up to +-50 kHz) and drifts up to
+  +-2000 Hz/s during the burst. The guard checks the whole span the carrier covers, from
+  the start offset to the end of the drift, plus the occupied bandwidth, against the
+  region bands and the protected bands. A bandwidth class counts the span as well. The
+  baseband refuses an offset or drift outside these limits, and Doppler on CW or a
+  linear modulation.
+- The baseband must finish each sample in time (2.28 MS/s, 200 MHz M4). RRC and Gauss
+  shaping therefore cap the symbol rate below the general limit (README, What it sends);
+  app and baseband apply the same rule.
+- A fresh install, and a settings file with an unknown region name, start in `CUSTOM`.
+  `CUSTOM` is meant for a cable and an attenuator: pick a band region before using an
+  antenna. Gain starts at 0 and the RF amp is off at every start, whatever was saved.
+- TX gain cap per region; the RF amp works only in `CUSTOM`.
 - 60 s per transmission at most, 1 s in `US433` and `CA433`.
 - Duty cycle per hour and silence after a burst, where the region asks for them. The count
   starts again when the app is restarted.
+
+## Data frame and test signals
+
+The Data frame screen can send frames that a receiver must reject: bit errors, a wrong
+CRC, a wrong sync word. They are for testing a decoder on the bench. The colours on the
+screen say how far a frame is from the standard:
+
+| Colour | Meaning |
+| --- | --- |
+| White | standard frame |
+| Cyan | changed, a normal decoder still reads it |
+| Yellow | non-standard, the receiver needs matching settings |
+| Red | deliberately broken |
+
+- None of this changes the emission limits: bandwidth, airtime, duty cycle and gain are
+  checked the same way for every frame.
+- Red settings (bit errors, wrong CRC, the inverted standard sync word) are never saved.
+  After a restart the app sends a valid frame again.
+- Inverted polarity and channel bit errors are made in the baseband; they do not change
+  the bit rate, the bandwidth or the airtime.
+- Doppler is off unless it is set on the Data frame screen or by the `LEO Doppler`
+  profile. It does not change the airtime; it widens the span the guard checks.

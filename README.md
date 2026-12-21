@@ -2,49 +2,290 @@
 
 Satellite modulation lab tool for the HackRF One with a PortaPack. It is an app for the
 [PortaPack Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) firmware that sends
-test signals with the modulations small satellites use, so you can check a receiver, a
-decoder or a scope setup without waiting for a pass.
+test signals with the modulations, framings and codes that amateur and professional
+satellites use, so you can check a receiver, a decoder or a scope setup without waiting for a pass.
 
-This repository is a fork of Mayhem. The app is in
-`firmware/application/external/satellite_tx`, its baseband is
-`firmware/baseband/proc_satellite_tx.cpp`.
+Satellite TX is built to simulate satellite transmissions. It is not a general-purpose
+signal generator. The modulations, the CCSDS and AX.25 framings, the FEC, Doppler
+and the error injection are there because satellite links use them, hence the name. It was
+written to test RFCore, the processing engine of SSIFT (Satellite Signal Intelligence
+Forensic Toolkit).
 
-**Status:** runs on a HackRF One (r9) with a PortaPack. The modulator is checked on a PC by
-demodulating its output. The transmitted signal has not been measured yet.
+The app lives in
+`firmware/application/external/satellite_tx/` and the modulator in
+`firmware/baseband/proc_satellite_tx.cpp`. The branch `satellite-tx` holds the app on top
+of upstream `next`.
+
+What you get:
+
+- BPSK, QPSK, OQPSK, DBPSK, DQPSK, 8PSK, 16APSK, 16QAM, FSK, GFSK/GMSK, AFSK, PCM/PM
+  and CW, with RRC 0.35 or Gauss BT 0.5 pulse shaping
+- CCSDS TM, AX.25, raw and PRBS framing, with CRC, Reed-Solomon and convolutional
+  coding
+- a Data frame screen that changes the frame on purpose: bit errors on the channel bits,
+  preamble, sync word, CRC, polarity, headers, and ten ready-made damage profiles
+- Doppler offset and drift on FSK, GFSK/GMSK, AFSK and PCM/PM
+- region limits and a list of protected bands that no setting can switch off
+
+**Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
+modulator is checked on a PC by demodulating its output. The transmitted signal has not been
+measured yet. See [Limitations](#limitations).
+
+**Limitations:** the app and its modulator must fit in 40 kB of memory, so this version
+keeps the modulations and framings that satellites use most often. Removed for space:
+32APSK, pi/4-DQPSK, 4FSK, RRC 0.2 and 0.5, Gauss BT 0.3, CCSDS TC with BCH, AX100,
+Doppler on CW and frames per burst. They may come back if space allows.
 
 ## What it sends
 
-| Modulation | Rates | Framing |
-| --- | --- | --- |
-| FSK, MSK | 1200 Bd | AX.25 |
-| GFSK, GMSK | 4800, 9600, 19200 Bd | AX.25, 9600 Bd GFSK with G3RUH |
-| AFSK (Bell 202) | 1200 Bd | AX.25 |
-| BPSK | 1200, 9600 Bd | AX.25, 9600 Bd with G3RUH |
-| QPSK, OQPSK | 9600 bit/s | AX.25 |
-| CW | 20 Bd | Morse |
-| Carrier | 5 s | none |
+You choose the modulation, the bit rate, the pulse shape, the framing and the coding
+separately. A preset fills in all of them at once. The bit rate is the channel rate on air
+(after FEC, before Bi-phase): symbol rate x bits per symbol. The table gives the symbol
+rates; the Bitrate field offers each of them times the bits per symbol of the modulation.
 
-AX.25 frames are UI frames from `N0CALL` to `CQ`, with NRZ-I and the usual FCS.
+| Modulation | Symbol rate | Shape | Bandwidth used by the guard |
+| --- | --- | --- | --- |
+| FSK | 1000 - 200000 Bd | none, Gauss BT 0.5 | Carson (2 x dev + rate), x 1.25 without Gauss |
+| AFSK (Bell 202) | 1200 Bd | none | 2 x (dev + 3400 Hz) |
+| BPSK, QPSK, DQPSK, OQPSK | 1000 - 100000 Bd | half-cosine, RRC 0.35 | 3.2 x rate (half-cosine), 1.35 x rate (RRC) |
+| 8PSK, 16APSK, 16QAM | 1000 - 100000 Bd | as above | as above |
+| PCM/PM (direct) | 1000 - 100000 Bd | none | 2 x (m + 1) x rate |
+| PCM/PSK/PM (subcarrier) | 1000 - 100000 Bd | subcarrier 2, 4, 8, 16 or 32 x rate, 300 kHz at most | 2 x (m + 1.2) x (subcarrier + rate) |
+| CW | 5 - 50 Bd | none | 500 Hz |
+
+- FSK deviation is 100 Hz - 200 kHz, AFSK deviation 500 Hz - 10 kHz. The PM index m is
+  0.1 - 1.5 rad.
+- 8PSK and 16APSK use the DVB-S2 bit labels (checked against gr-dtv). 16QAM uses a Gray
+  map of its own.
+- The bandwidth figures hold at least 99 % of the power. The PC test measures this for each
+  modulation.
+- RRC uses a 6-symbol pulse with alpha 0.35. Its sidelobes reach -36 dBc, so the -40 dBc
+  span is about 2.2 x the symbol rate.
+  Interpolation images and spurs stay below -40 dBc (PC test, 1 % resolution bandwidth).
+- Bi-phase (Manchester) doubles the line rate and the bandwidth. The rate limits apply to
+  the doubled rate.
+- The baseband has 87.7 cycles per sample and uses at most 80 % of them. So RRC and
+  Gauss lower the top symbol rate in the list: RRC 64000 Bd (BPSK, QPSK, OQPSK) and
+  38400 Bd (8PSK, 16APSK, 16QAM), Gauss 100000 Bd.
+
+| Framing | Content | Coding |
+| --- | --- | --- |
+| Raw | the payload as it is | none, Conv |
+| PRBS-9, PRBS-15, PRBS-23 | pseudo-random bits for a BER test, up to 1 Mbit | none, Conv |
+| AX.25 UI | UI frame `N0CALL` to `CQ` in HDLC, NRZ-I, G3RUH scrambler from 4800 Bd | none |
+| CCSDS TM | 16 bytes of 0x55, ASM `1ACFFC1D`, TM frame (SCID 0x0AB, VC 0), optional randomizer | CRC (frame error control field only), RS(255,223) dual basis, Conv (k=7, r=1/2), RS + Conv |
+| Morse | the payload as CW | none |
+| Carrier | an unmodulated carrier for 5 s | none |
+
+- Line code for 1-bit modulations: NRZ-L, NRZ-M or Bi-phase-L (on the Data frame screen).
+- NRZ-M, Conv and Bi-phase are applied in the baseband, in that order (NRZ-M in front of
+  the encoder, as in CCSDS 131.0-B), so a 4096-bit frame can go out as 8192 or 16384
+  channel bits.
+- After a Conv stream the encoder gets 8 zero bits and 7 bytes of 0x55, so a Viterbi
+  decoder can finish the last bits of a single frame. Airtime includes this tail.
+- Repeat sends the frame 1 - 20 times back to back without a gap.
+
+### Presets
+
+The number in a preset name is the bit rate (`38k4` = 38400 bit/s).
+
+| Preset | Modulation | Framing and coding |
+| --- | --- | --- |
+| BPSK 9600 CCSDS TM | BPSK 9600 Bd, RRC 0.35 | CCSDS TM, RS, randomizer |
+| QPSK 38k4 CCSDS RS+CC | QPSK 19200 Bd, RRC 0.35 | CCSDS TM, RS + Conv, randomizer |
+| OQPSK 19k2 CCSDS | OQPSK 9600 Bd, RRC 0.35 | CCSDS TM, RS, randomizer |
+| 8PSK 28k8 raw | 8PSK 9600 Bd, RRC 0.35 | Raw |
+| 16APSK 38k4 raw | 16APSK 9600 Bd, RRC 0.35 | Raw |
+| GMSK 9600 CCSDS | FSK, Gauss 0.5, 2400 Hz | CCSDS TM, RS, randomizer |
+| PCM/PM 2000 BPL | PCM/PM, m = 1.0, Bi-phase-L | CCSDS TM, RS, randomizer |
+| PCM/PSK/PM 2000 | PCM/PSK/PM, subcarrier 8 x rate, m = 1.0 | CCSDS TM, RS, randomizer |
+| AX.25 AFSK 1200 | AFSK, 3000 Hz | AX.25 |
+| AX.25 GFSK 9600 G3RUH | FSK, Gauss 0.5, 3000 Hz | AX.25, G3RUH |
+| AX.25 BPSK 1200 | BPSK, half-cosine | AX.25 |
+| BER PRBS-15 BPSK 9600 | BPSK, RRC 0.35 | PRBS-15 |
+| CW ID 20 Bd | CW | Morse |
+| Carrier 5 s | CW | Carrier |
+
+If you change a field, the preset line shows `Custom` until the settings match a preset again.
 
 ## Using it
 
-The app is in the **Transmit** menu.
+The app is in the **Transmit** menu. The main screen holds the link; the Data frame
+screen holds the frame details.
 
 | Field | Meaning |
 | --- | --- |
-| Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz for work on a cable. |
-| Modulation | Modulation, rate and framing |
+| Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz for work on a cable. A fresh install starts in `CUSTOM`. |
+| Preset | A complete setup from the table above |
+| Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
+| Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape, or the subcarrier (`Sub`) for PCM/PSK/PM. |
+| Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
+| Frame: ... | Opens the Data frame screen. The text and colour show the worst change: `standard`, `custom`, `non-standard` or `CORRUPTED`. With Morse and Carrier it reads `Data frame: n/a` and does nothing. |
 | Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
-| Payload | `Text`: up to 64 characters. `File`: the first 256 bytes of any file, sent as they are. |
+| Payload | `Text`: up to 64 characters. `File`: the first 512 bytes of any file, sent as they are. |
 | Repeat | 1 - 20 times back to back |
 | Gain | TX VGA gain, limited by the region |
-| RF amp | Only in `CABLE` and `CUSTOM`, off at every start |
+| RF amp | Only in `CUSTOM`, off at every start |
 
-On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
+- The line under the payload shows how many bytes go out. A longer payload is cut to fit
+  the frame.
+- The summary line shows the symbol rate behind the bit rate, the airtime, the occupied
+  bandwidth and the repeat count, for example `19200 Bd 213ms bw 25k x2`. With Conv it
+  adds the data rate (half the bit rate) when the line has room.
+- TX changes to STOP while the app sends.
+- On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
 
 Next to the frequency, `LIMIT` means the region's band ends there and `BLOCKED` means the
 frequency is on the list of protected bands (GNSS, aeronautical, distress, satellite
-segments). Those stay blocked in every region.
+segments). Those stay blocked in every region. With Doppler on, both tags look at the
+whole span the carrier covers during the burst, not only at the frequency field.
+
+## Data frame
+
+The Data frame screen controls how the bit stream is built before modulation. The
+defaults always give a valid, standard frame for the framing on the main screen. Every
+change is deliberate, and its colour says how far it moves the frame from the standard.
+
+- Up and down pick a row. Left, right or the encoder change the value. On the Doppler and
+  Drift rows left and right take big steps (1 kHz, 100 Hz/s) and the encoder small ones
+  (100 Hz, 10 Hz/s). OK opens the keyboard on text rows (sync word, callsigns).
+- Rows that do not apply to the framing are not shown. When there are more rows than
+  lines (CCSDS with N bits), the list scrolls with the selection.
+- The bottom lines show the burst size against the 4096-bit buffer, the state of the
+  frame and what a receiver set up for the standard frame should make of it. A burst
+  that does not fit shows `too long: no TX` and TX refuses it.
+- `Defaults` restores the standard frame. Changing the framing or picking a preset on the
+  main screen does the same.
+- TX stays on the main screen.
+
+| Colour | Meaning | Examples |
+| --- | --- | --- |
+| White | Standard | the defaults |
+| Cyan | Changed, still standard: a normal decoder reads it | other SCID, VCID, callsigns, start counter, longer preamble |
+| Yellow | Non-standard: the receiver needs matching settings | custom sync word, inverted polarity, other bit order, other scrambler, other CRC type, shorter preamble or other pattern, Doppler (the receiver must track the frequency) |
+| Red | Deliberately broken | wrong CRC, bit errors, the inverted standard sync word |
+
+| Row | Values | Notes |
+| --- | --- | --- |
+| Profile | see below, or `Manual` | sets the rows below; any edit afterwards shows `Manual` |
+| Errors | Off, N bits, Burst, BER 1e-4, 1e-3, 1e-2 | red |
+| Error bits | 1 - 64 | for N bits and Burst |
+| Preamble | 0 - 128 bytes (AX.25: 1 - 128 flags) | default: the framing's own (AX.25: about 50 ms of flags) |
+| Pattern | 55, AA, 00, 7E | 7E on AX.25 = HDLC flags |
+| CRC | None, CRC-16 CCITT, CRC-16 X.25, CRC-32, Wrong | `Wrong` = the standard CRC inverted; only where the framing has a CRC |
+| Polarity | Normal, Inverted | the whole channel stream; not shown for AFSK and CW |
+| Bit order | MSB first, LSB first | per byte of the transfer frame |
+| Sync word | hex, 8, 16, 24 or 32 bits | empty = the framing's own; Raw has none by default. Half a byte is refused. The standard word inverted is red. |
+| SCID, VCID, Start count | 0 - 1023, 0 - 7, 0 - 255 | CCSDS TM |
+| Dest, Source | `CALL-SSID`, 6 characters, SSID 0 - 15 | AX.25 |
+| Scrambler | None, CCSDS, G3RUH | default: the framing's own |
+| Line code | NRZ-L, NRZ-M, Bi-phase | link setting, part of the presets, not coloured |
+| Doppler | off, -50.0 to +50.0 kHz, step 0.1 kHz | carrier offset at the start of the burst; below a separator line, as it is a channel effect, not part of the frame; FSK, GFSK/GMSK, AFSK and PM only |
+| Drift | -2000 to +2000 Hz/s, step 10 Hz/s | how fast the offset moves during the burst |
+
+Order of the stream: preamble, then header, payload and CRC, then bit order, then RS,
+then the scrambler, then sync word and the line format (HDLC for AX.25). Bit order works on the frame bytes including the
+CRC, after the CRC is computed and before RS and the scrambler; preamble and sync word are
+not touched. On AX.25 G3RUH runs over the NRZ-I line bits as usual, and CCSDS runs over
+the whole HDLC stream.
+
+Bit errors are made in the baseband on the channel bits: after NRZ-M and the
+convolutional encoder, before Bi-phase and the mapper, so they test the receiver's FEC.
+The preamble and the first sync word are never hit, so the receiver can still lock.
+
+- N bits: N different random places in the first pass.
+- Burst: N bits in a row at one random place in the first pass.
+- BER: every channel bit flips with that probability, in every pass.
+
+After the TX the status line shows how many bits were flipped. A new random seed is used
+for every TX.
+
+Doppler is made in the baseband: FSK, AFSK and PM add it to the phase they already
+keep. CW and the linear modulations (BPSK, QPSK, OQPSK, 8PSK, 16APSK, 16QAM) have no
+Doppler in this version: the rows and the `LEO Doppler` profile are hidden
+there, and a value set earlier is not sent. Each TX starts at the Doppler offset and moves by the drift;
+repeats carry on the drift. A burst is at most 60 s, so it shows only a slice of a pass:
+a constant offset and a straight-line drift. The full S-curve of a pass is not simulated.
+Offset and drift are both 0 (off) on a fresh install, after `Defaults`, after a framing
+change and with a settings file from before Doppler.
+
+### Profiles
+
+A profile is the standard frame plus a set of changes, picked in one row. The name is
+coloured by the expected result: white standard, cyan decodes, yellow at the edge, red
+rejected.
+
+| Profile | Changes | Expected with FEC (TM RS or Conv, Raw Conv) | Expected without FEC |
+| --- | --- | --- | --- |
+| Standard | none | decode | decode |
+| Light noise | BER 1e-4 | decode | reject (no FEC) |
+| Few bit flips | 4 bits | decode | reject (no FEC) |
+| Burst errors | burst of 24 bits | edge (RS copes, Viterbi without interleaving does not) | reject (no FEC) |
+| FEC edge | BER 1e-3 | edge | reject (no FEC) |
+| Polarity flip | inverted polarity | edge (decode on AX.25 and NRZ-M) | edge (decode on AX.25 and NRZ-M) |
+| Weak sync | shortest preamble, BER 1e-4 | edge | reject (no FEC) |
+| Bad CRC | wrong CRC, no bit errors | reject (TM, AX.25) | reject (TM, AX.25) |
+| Heavy noise | BER 1e-2 | reject | reject (no FEC) |
+| Wrong sync | inverted sync word | reject | reject |
+| LEO Doppler | +10.0 kHz, -120 Hz/s, no bit errors | edge (the receiver must track) | edge (the receiver must track) |
+
+A profile that would change nothing is skipped: `Bad CRC` on a framing without a CRC (Raw,
+PRBS), `Wrong sync` on a framing without a sync word (Raw, AX.25, PRBS) and
+`Polarity flip` on AFSK. A profile keeps the callsigns, SCID, VCID and start counter; it
+resets the other rows, Doppler included, before its own changes.
+
+The rule behind the expectation, for a receiver set up for the standard frame:
+
+1. Reject: a wrong CRC, a sync word the receiver does not look for, or BER 1e-2.
+2. Reject (no FEC): any bit error when the framing has no FEC (Raw without Conv,
+   CCSDS TM with CRC only, AX.25).
+3. Edge: a burst, BER 1e-3, more than 8 flipped bits, or any yellow setting (Doppler
+   included).
+4. Decode: everything else.
+
+### What is saved
+
+The Data frame rows are saved with the other settings in `tx_satellite`, except the red
+ones: bit errors, the wrong CRC and an inverted standard sync word are never written, so
+after a restart the frame is valid again. A profile name is kept only if it has no red
+setting (`Standard`, `Polarity flip` and `LEO Doppler`); after any other profile the next
+start shows `Standard`. Doppler and drift are saved. Values read from the file are range
+checked.
+
+The bit rate is saved as `bitrate`. A file from before it has only `rate` (the symbol
+rate) and the old modulation numbers; both are converted when the app starts. A file that
+had pi/4-DQPSK, 32APSK, 4FSK, CCSDS TC or AX100 selected starts with the first preset.
+A saved Gauss BT 0.3 loads as Gauss BT 0.5, and a saved RRC 0.2 or 0.5 as RRC 0.35.
+
+## Limitations
+
+The PortaPack runs the modulator on the 200 MHz Cortex-M4 of the HackRF at 2.28 Msps, with
+an 8-bit DAC, and the app and its modulator share 40 kB of memory. That sets hard limits,
+and some things are cut back because of them:
+
+- Symbol rates are capped per modulation so the M4 keeps a margin: 100 kBd for PSK and QAM
+  with half-cosine shaping and for PM, 64 kBd for BPSK/QPSK/OQPSK with RRC, 38.4 kBd for
+  8PSK/16APSK/16QAM with RRC, 100 kBd for GFSK/GMSK, 200 kBd for plain FSK. Real downlinks
+  in the Mbit/s range and DVB-S2 are out of reach.
+- The heaviest allowed settings (QPSK with RRC at 64 kBd, 8PSK/16APSK/16QAM with RRC at
+  38.4 kBd, GFSK/GMSK at 100 kBd) use about 80 % of the M4 by calculation. They have not been
+  measured on the device yet and may show glitches. If you see any, use a lower rate.
+- Doppler works on FSK, GFSK/GMSK, AFSK and PM. CW, PSK, APSK and QAM do not get
+  Doppler in this version: rotating them after the RRC filter is more than the M4 can do in
+  real time.
+- A burst lasts seconds at most, so Doppler shows a slice of a pass, not the whole curve.
+- 16APSK and 16QAM are limited in accuracy by the 8-bit DAC.
+- Gaussian shapes are offered only below their rate cap. Lower the bit rate first to see
+  them.
+- After you switch from FSK to a PSK or QAM modulation, the "LEO Doppler" profile name stays
+  on the Data frame screen, but no Doppler is sent.
+- Not everything fits in the 40 kB. This version keeps the most common modulations,
+  shapes and framings; the list of what was removed is at the top of this file.
+- One frame per burst. Several frames with counters did not fit in memory.
+
+This is a development project and bugs are expected. If you find one, please open an [issue](https://github.com/rz-x/Satellite-TX/issues)
+with the firmware version, the preset or the settings you used, and what
+you saw or decoded. Recordings and decoder output help a lot.
 
 ## Safety
 
@@ -71,13 +312,20 @@ Mayhem only starts apps that match its own version.
 ## PC checks
 
 ```
-python3 tools/test_satcore.py            # framing and line coding
-python3 tools/test_proc_satellite_tx.py  # modulator
+python3 tools/test_satcore.py            # framing, coding, gr-satellites cross-check
+python3 tools/test_proc_satellite_tx.py  # modulator: demodulates the output, checks bandwidth and airtime
 python3 tools/test_fw_guard.py           # region limits
+python3 tools/test_ui_layout.py          # both screens: overlap, bounds, text widths, settings rules
 ```
 
-`rfc/regions.json` holds the region limits; run `python3 tools/gen_regions_header.py` after
-a change.
+The test programs are built with AddressSanitizer and UBSan. The gr-satellites and gr-dtv
+cross-checks are skipped if GNU Radio is not installed.
+
+Generated headers, each with `--check` to compare without writing:
+
+- `rfc/regions.json` holds the region limits: `python3 tools/gen_regions_header.py`.
+- RRC filters and constellations: `python3 tools/gen_rrc_table.py`.
+- Gauss filters: `python3 tools/gen_gauss_table.py`.
 
 ## License
 
