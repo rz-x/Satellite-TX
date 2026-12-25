@@ -6,7 +6,7 @@ receiver, a decoder or a whole analysis chain without waiting for a pass.
 
 Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://rdnsec.info/projects/satellite-tx/)
 
-What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.2**. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -14,7 +14,11 @@ What changed between versions: [CHANGELOG.md](CHANGELOG.md)
   <img src="docs/images/satellite-tx/main-screen.png" alt="Satellite TX main screen" width="240">
   &nbsp;&nbsp;
   <img src="docs/images/satellite-tx/data-frame.png" alt="Data frame screen with the Bad CRC profile" width="240">
+  &nbsp;&nbsp;
+  <img src="docs/images/satellite-tx/doppler.png" alt="Doppler screen in LEO pass mode" width="240">
 </p>
+
+Main screen, Data frame screen and Doppler screen in v2.2.
 
 ## Why
 
@@ -339,6 +343,21 @@ had pi/4-DQPSK, 32APSK, 4FSK, PCM/PSK/PM, CCSDS TC or AX100 selected starts with
 preset. A file saved on one of the removed presets keeps its fields, and the preset line
 shows `Custom` or the preset they match.
 A saved Gauss BT 0.3 loads as Gauss BT 0.5, and a saved RRC 0.2 or 0.5 as RRC 0.35.
+
+## Versions
+
+Versions are `vMAJOR.MINOR.PATCH`, and each one is a git tag on `main` with an entry in
+[CHANGELOG.md](CHANGELOG.md).
+
+| Part | Goes up when |
+| --- | --- |
+| MAJOR | the app is reworked and old settings or habits no longer fit (v1 fixed presets, v2 per-layer settings) |
+| MINOR | a feature is added or removed, or a screen changes (v2.1 continuous TX, v2.2 Doppler screen) |
+| PATCH | a fix or a small change with the same screens (v2.0.1, v2.1.1) |
+
+The `satellite-tx` branch holds the same firmware without the docs and PC checks, as the
+base for a Mayhem pull request. The app and the firmware image must come from the same
+build: Mayhem refuses an app built for another firmware.
 
 ## Limitations
 
