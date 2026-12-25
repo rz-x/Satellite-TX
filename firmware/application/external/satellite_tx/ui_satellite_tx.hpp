@@ -179,6 +179,8 @@ class SatelliteTxView : public View {
     void refresh(bool keep_status = false);
     void start_tx();
     void stop_tx();
+    void clean_for_file();
+    void save_now();
     void on_tx_progress(const uint32_t progress, const bool done);
     void check_tx_timeout();
     void show_verdict(guard::Verdict verdict);
