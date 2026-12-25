@@ -13,6 +13,7 @@
 
 #include <ch.h>
 #include <cstdlib>
+#include <tuple>
 
 using namespace portapack;
 
@@ -762,7 +763,12 @@ void SatelliteTxView::stop_tx() {
 
 void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool done) {
     if (!tx_active) return;
-    tx_answered = true;
+    // The baseband took it: save the settings once per TX, now that the
+    // answer timeout is off and the M4 sends on during the SD write.
+    if (!tx_answered) {
+        tx_answered = true;
+        save_now();
+    }
     if (!done) {
         tx_progress.set_value(progress_value);
         return;
@@ -1091,12 +1097,29 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     updating = false;
 }
 
-SatelliteTxView::~SatelliteTxView() {
-    // Runs before settings_ writes the file. A profile with red settings is
-    // not kept: the next start sends a valid frame.
+// What a settings file may hold. A profile with red settings is not kept:
+// the next start sends a valid frame.
+void SatelliteTxView::clean_for_file() {
     if (profile_setting < satcore::profile_count && !(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);
     if (row_level(Row::Sync) == corrupted) sync_setting.clear();  // red, even when typed by hand
     if (!repeat_setting) repeat_setting = 1;                      // continuous: never by surprise
+}
+
+// The file as leaving the app now would write it, so pulling the cable
+// loses nothing. The live settings, red ones included, stay as they are.
+void SatelliteTxView::save_now() {
+    // everything clean_for_file() can change
+    const auto live = std::make_tuple(profile_setting, preamble_setting, pattern_setting, crc_setting, bit_order_setting, polarity_setting,
+                                      scrambler_setting, doppler_setting, drift_setting, repeat_setting, error_setting, error_bits,
+                                      wrong_crc, sync_setting);
+    clean_for_file();
+    settings_.save();
+    std::tie(profile_setting, preamble_setting, pattern_setting, crc_setting, bit_order_setting, polarity_setting, scrambler_setting,
+             doppler_setting, drift_setting, repeat_setting, error_setting, error_bits, wrong_crc, sync_setting) = live;
+}
+
+SatelliteTxView::~SatelliteTxView() {
+    clean_for_file();  // before settings_ writes the file
     transmitter_model.disable();
     transmitter_model.set_rf_amp(false);  // don't leave it on for the next app
     baseband::shutdown();
