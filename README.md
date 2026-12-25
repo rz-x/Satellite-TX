@@ -66,7 +66,7 @@ continuous TX, the line that showed the payload size, and the presets 8PSK 28k8 
 | PC checks and table generators | `tools/` |
 | Region data and RF safety notes | `rfc/` |
 
-Branch `satellite-tx-dev` (this one) has the app, the docs and the PC checks. Branch
+Branch `main` (this one) has the app, the docs and the PC checks. Branch
 `satellite-tx` has only the firmware changes on top of upstream `next`, ready for a pull request.
 
 ## What it sends
