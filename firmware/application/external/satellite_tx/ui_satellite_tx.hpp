@@ -73,9 +73,10 @@ enum class Row : uint8_t {
     Source,
     Scrambler,
     Line,
-    Doppler,  // channel rows from here: Doppler offset and drift
-    Drift,
-    Pass,  // continuous TX: the pass length instead of the drift
+    Mode,     // the Doppler screen from here: Off / Linear / LEO pass
+    Doppler,  // the offset (Linear) or the peak (LEO pass)
+    Drift,    // Linear
+    Pass,     // LEO pass
     COUNT
 };
 
@@ -89,14 +90,14 @@ enum Level : uint8_t {
 
 class SatelliteTxView;
 
-// The parameter list of the Data frame screen: label left, value right in
-// its level colour. Up/Down pick a row, Left/Right or the encoder change it
-// (Doppler and drift: Left/Right in big steps, the encoder in small ones),
-// OK types text rows (sync word, callsigns). Scrolls when there are more
-// rows than lines.
+// The parameter list of the Data frame and Doppler screens: label left,
+// value right in its level colour. Up/Down pick a row, Left/Right or the
+// encoder change it (Doppler, drift and pass: Left/Right in big steps, the
+// encoder in small ones), OK types text rows (sync word, callsigns).
+// Scrolls when there are more rows than lines.
 class FrameRows : public Widget {
    public:
-    FrameRows(Rect parent_rect, SatelliteTxView& owner);
+    FrameRows(Rect parent_rect, SatelliteTxView& owner, bool doppler);
     void paint(Painter& painter) override;
     bool on_key(KeyEvent key) override;
     bool on_encoder(EncoderEvent delta) override;
@@ -106,6 +107,7 @@ class FrameRows : public Widget {
    private:
     void step(int delta);
     SatelliteTxView& owner_;
+    const bool doppler_;  // the Doppler rows instead of the frame
     static constexpr uint8_t visible_rows = 15;
     uint8_t selected_{0};  // among the rows shown
     uint8_t top_{0};       // first row on screen
@@ -113,15 +115,17 @@ class FrameRows : public Widget {
 
 class DataFrameView : public View {
    public:
-    DataFrameView(NavigationView& nav, SatelliteTxView& owner);
+    DataFrameView(NavigationView& nav, SatelliteTxView& owner, bool doppler);
     void focus() override;
-    std::string title() const override { return "Data frame"; };
+    std::string title() const override;
     void update();  // after any change: list, burst size, state
 
    private:
     SatelliteTxView& owner_;
-    // 15 rows, then burst size and state, then the expectation
-    FrameRows rows{{0 * 8, 0, 30 * 8, 15 * 16 + 36}, owner_};
+    const bool doppler_;  // the Doppler screen
+    // 15 rows, then burst size and state (not on the Doppler screen), then
+    // the expectation
+    FrameRows rows{{0 * 8, 0, 30 * 8, 15 * 16 + 36}, owner_, doppler_};
     Button button_defaults{{9 * 8, 280, 12 * 8, 22}, "Defaults", false};
 };
 
@@ -155,6 +159,12 @@ class SatelliteTxView : public View {
     static const Preset presets[preset_count];
     static constexpr uint32_t manual_profile = 255;
     static constexpr uint32_t standard_value = 255;  // Data frame setting: the framing's own
+    enum DopplerMode : uint32_t {
+        doppler_off = 0,
+        doppler_linear,  // offset + drift, stops at the range limit
+        doppler_leo,     // the pass curve, continuous TX only
+        doppler_unset,
+    };
 
     const ModEntry& modulation() const;
     Shape shape() const;
@@ -189,7 +199,6 @@ class SatelliteTxView : public View {
     void pick_payload();
     void update_gain_range();
     void update_hint();
-    void update_payload_note();
     std::string payload_label() const;
     std::string summary_label() const;
 
@@ -198,7 +207,7 @@ class SatelliteTxView : public View {
     // Data frame
     satcore::FrameParams frame_params() const;
     bool framed() const;  // a frame the Data frame screen can change
-    uint8_t frame_rows(Row* rows) const;
+    uint8_t frame_rows(Row* rows, bool doppler = false) const;
     std::string row_value(Row row) const;
     Level row_level(Row row) const;
     Level frame_level() const;  // worst row
@@ -248,9 +257,12 @@ class SatelliteTxView : public View {
     uint32_t counter_setting{0};
     std::string dst_setting{"CQ-0"};
     std::string src_setting{"N0CALL-0"};
-    uint32_t doppler_setting{0};  // Hz, signed; 0 and 0 = off
-    uint32_t drift_setting{0};    // Hz/s, signed
-    uint32_t pass_setting{600};   // s, continuous TX
+    // Doppler screen. The mode starts as "not in the file": old files
+    // only have the offset and drift.
+    uint32_t doppler_mode{doppler_unset};  // DopplerMode
+    uint32_t doppler_setting{0};           // Hz, signed: the offset, or the peak of a pass
+    uint32_t drift_setting{0};             // Hz/s, signed
+    uint32_t pass_setting{600};            // s, LEO pass
     // Red settings: never saved, so a restart always gives a valid frame.
     uint8_t error_setting{0};  // Errors row choice
     uint8_t error_bits{4};
@@ -318,22 +330,23 @@ class SatelliteTxView : public View {
 
     Button button_payload{{0 * 8, 160, 30 * 8, 20}, "", false};
 
-    // how much of the payload goes out
-    Text text_payload_note{{0 * 8, 182, 30 * 8, 16}};
+    NumberField field_gain{{5 * 8, 182}, 2, {0, 0}, 1, ' ', false};
+    Checkbox check_amp{{12 * 8, 182}, 6, "RF amp", true};
 
-    NumberField field_gain{{5 * 8, 202}, 2, {0, 0}, 1, ' ', false};
-    Checkbox check_amp{{12 * 8, 202}, 6, "RF amp", true};
+    // opens the Doppler screen: green on, red off, grey where the
+    // modulation has none
+    Button button_doppler{{21 * 8, 182, 8 * 8, 18}, "Doppler", false};
 
     // bits, airtime, occupied bandwidth
-    Text text_summary{{0 * 8, 222, 30 * 8, 16}};
+    Text text_summary{{0 * 8, 202, 30 * 8, 16}};
 
-    Button button_tx{{7 * 8, 242, 16 * 8, 22}, "TX", false};
+    Button button_tx{{7 * 8, 222, 16 * 8, 22}, "TX", false};
 
-    ProgressBar tx_progress{{1 * 8, 266, 28 * 8, 4}};
+    ProgressBar tx_progress{{1 * 8, 246, 28 * 8, 4}};
 
-    Text text_status{{0 * 8, 272, 30 * 8, 16}, "ready"};
+    Text text_status{{0 * 8, 252, 30 * 8, 16}, "ready"};
 
-    Text text_hint{{0 * 8, 288, 30 * 8, 16}};
+    Text text_hint{{0 * 8, 268, 30 * 8, 16}};
 
     MessageHandlerRegistration message_handler_tx_progress{
         Message::ID::TXProgress,

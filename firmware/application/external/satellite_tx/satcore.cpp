@@ -460,6 +460,8 @@ size_t build_frames(
 }
 
 // Data frame profiles. Order is the screen order and is saved, append only.
+// Index 10 was the Doppler profile, now the Doppler screen; a saved 10
+// loads as Standard.
 const FrameProfile profiles[profile_count] = {
     {"Standard", 0, 0, profile_saved},
     {"Light noise", 3, 0, 0},
@@ -471,7 +473,6 @@ const FrameProfile profiles[profile_count] = {
     {"Bad CRC", 0, 0, profile_wrong_crc},
     {"Heavy noise", 5, 0, 0},
     {"Wrong sync", 0, 0, profile_wrong_sync},
-    {"LEO Doppler", 0, 0, profile_doppler | profile_saved},
 };
 
 bool has_fec(Framing framing, Coding coding) {
