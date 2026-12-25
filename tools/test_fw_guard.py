@@ -230,6 +230,22 @@ int main(int argc, char** argv) {
         bad += pass(sar_hi + 6000 + 50000 + 1, 50000) != Verdict::Allowed;   // above the band, the bottom of the pass clear
         bad += pass(sar_hi + 6000 + 50000, 50000) != Verdict::Denied;
         bad += pass(sar_lo - 6000 - 1, 0) != Verdict::Allowed;               // no Doppler: the signal alone
+        // Linear in continuous TX: the app clamps the 15 min walk at +-50 kHz
+        // and passes it as from -> to over 1 s, so the band is the walk alone
+        auto linear = [](int64_t f, int32_t from, int32_t to) {
+            const Sweep s = sweep(f, 12000, from, to - from, 1000);
+            return check_tx(s.freq_hz, s.bw_hz, custom, continuous_cap_ms, true);
+        };
+        {
+            const Sweep s = sweep(433920000, 12000, 40000, 50000 - 40000, 1000);  // +40 kHz, +2000 Hz/s: stops at +50 kHz
+            bad += s.freq_hz != 433920000 + 45000 || s.bw_hz != 12000 + 10000;
+            const Sweep w = sweep(433920000, 12000, -50000, 100000, 1000);  // the widest walk, -50 to +50 kHz
+            bad += w.freq_hz != 433920000 || w.bw_hz != 12000 + 100000;
+        }
+        bad += linear(sar_lo - 6000 - 50000 - 1, 40000, 50000) != Verdict::Allowed;  // the end of the walk 1 Hz under the band
+        bad += linear(sar_lo - 6000 - 50000, 40000, 50000) != Verdict::Denied;
+        bad += linear(sar_hi + 6000 + 50000, -40000, -50000) != Verdict::Denied;    // walking down into it
+        bad += linear(sar_hi + 6000 + 50000 + 1, -40000, -50000) != Verdict::Allowed;
         printf("%d\n", bad);
         return 0;
     }

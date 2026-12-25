@@ -451,7 +451,7 @@ static void test_robustness() {
         SatelliteTxProcessor p2;
         const uint8_t cont = (uint8_t)TxMode::Continuous;
         const Msg good{9600, 2400, (uint8_t)Mod::FSK, (uint8_t)Shape::Plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0};
-        const Msg bad{9600, 2400, (uint8_t)Mod::FSK, (uint8_t)Shape::Plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 1000, 10, cont, 0};
+        const Msg bad{9600, 2400, (uint8_t)Mod::FSK, (uint8_t)Shape::Plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 59};
         shared_memory.application_queue.sent.clear();
         p2.on_message(&good);
         const bool none_before = shared_memory.application_queue.sent.empty();  // sent from the baseband thread
@@ -935,14 +935,27 @@ static void test_doppler() {
         const uint32_t total = (uint32_t)(seconds * 1000), rep = (total + 3999) / 4000;
         const Msg fsk{1000, 500, (uint8_t)Mod::FSK, plain, 0, 0, total / rep, 0, (uint16_t)rep, 0, 0, 0, 0, 0, c.offset, c.drift};
         const auto frec = phase_record(fsk, (size_t)(seconds * FS));
+        // a drift stops at the +-50 kHz range limit (the last case after 50 s)
+        const auto want = [&](size_t j) { return std::clamp(c.offset + c.drift * (j * 1024 / FS), -50000.0, 50000.0); };
         double fworst = 0;
-        for (size_t j = first; j <= last; j += every)
-            fworst = std::max(fworst, std::fabs(freq_of(frec, j) - 500 - (c.offset + c.drift * (j * 1024 / FS))));
-        const double fdrift = (freq_of(frec, last) - freq_of(frec, first)) / ((last - first) * 1024 / FS);
+        for (size_t j = first; j <= last; j += every) fworst = std::max(fworst, std::fabs(freq_of(frec, j) - 500 - want(j)));
+        const double span = (last - first) * 1024 / FS;
+        const double fdrift = (freq_of(frec, last) - freq_of(frec, first)) / span;
+        const double wdrift = (want(last) - want(first)) / span;
         snprintf(label, sizeof(label), "Doppler on FSK %+d Hz %+d Hz/s over %.0f s: frequency off by %.3f Hz max, drift %.3f Hz/s",
                  c.offset, c.drift, seconds, fworst, fdrift);
         printf("  %s\n", label);
-        check(label, fworst < 1.0 && std::fabs(fdrift - c.drift) < 1.0);
+        check(label, fworst < 1.0 && std::fabs(fdrift - wdrift) < 1.0);
+    }
+    // Linear in continuous TX: the drift goes on past one frame and stops at
+    // the range limit
+    {
+        const Msg cfsk{1000, 500, (uint8_t)Mod::FSK, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 40000, 2000, (uint8_t)TxMode::Continuous, 0};
+        const auto rec = phase_record(cfsk, (size_t)(10 * FS));
+        const double f2 = freq_of(rec, (size_t)(2.0 * FS / 1024)) - 500, f8 = freq_of(rec, (size_t)(8.0 * FS / 1024)) - 500;
+        snprintf(label, sizeof(label), "Linear in continuous TX, +40 kHz +2000 Hz/s: %.1f Hz at 2 s, %.1f Hz at 8 s (stops at +50 kHz)", f2, f8);
+        printf("  %s\n", label);
+        check(label, std::fabs(f2 - 44000) < 1.0 && std::fabs(f8 - 50000) < 1.0);
     }
     memcpy(shared_memory.bb_data.data, saved, 512);
 
@@ -1048,7 +1061,7 @@ static void test_continuous() {
         {"continuous, 900 s pass", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, -50000, 0, cont, 900}, true},
         {"continuous, one frame longer than 60 s", Msg{50, 0, B, plain, 0, 0, 4000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0}, true},
         {"burst, the same frame over 60 s", Msg{50, 0, B, plain, 0, 0, 4000, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, false},
-        {"continuous with a drift", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 1000, 10, cont, 0}, false},
+        {"continuous with a drift (Linear)", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 1000, 10, cont, 0}, true},
         {"pass of 59 s", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 59}, false},
         {"pass of 901 s", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 901}, false},
         {"pass on a burst", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, 0, 60}, false},

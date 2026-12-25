@@ -3,6 +3,41 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.2 - 2026-12-25
+
+### Added
+
+- Doppler screen, opened by a new Doppler button right of RF amp. Mode: Off, Linear (offset
+  and drift) or LEO pass (peak and pass length). The button is green when Doppler goes
+  out, yellow when a mode is set but nothing goes out, red when Mode is Off and grey when
+  the modulation has no Doppler (the arrows skip it). OK or a tap opens the screen.
+- Linear Doppler in continuous TX. The carrier stops at +-50 kHz, in a burst too, and the
+  region check covers the whole walk up to that limit.
+- New settings key `doppler_mode`. A file without it starts in Linear if it has an offset
+  or a drift, else Off.
+
+### Changed
+
+- The Doppler, Drift and Pass rows moved from the Data frame screen to the Doppler screen.
+  The Data frame `Defaults`, the profiles and a framing change no longer touch the Doppler.
+- LEO pass is chosen in the Mode row and needs Repeat 0, so `CUSTOM`. Otherwise no Doppler
+  is sent and the row reads `LEO: Repeat 0` (in `CUSTOM`) or `LEO: CUSTOM only` (other
+  regions).
+- The Frame button and the Data frame rows show "standard" in white, not grey. The Frame
+  button text is dim only when it reads `Data frame: n/a`.
+- The Gain row and everything below it moved up one line, into the space of the removed
+  payload line.
+- Saving the settings at TX start takes less code: a red profile is applied again after
+  the write instead of keeping a copy of every row.
+
+### Removed
+
+- The `LEO Doppler` profile. A file saved on it starts on `Standard`.
+- The line under the payload that showed the payload size, to make room. A cut payload
+  (too long for the frame, a file over 512 bytes, a file picked in Morse) turns the payload
+  button yellow; Morse text always goes out whole. A missing file or an empty text still
+  refuses TX.
+
 ## v2.1.1 - 2026-12-25
 
 ### Changed

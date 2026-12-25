@@ -66,16 +66,17 @@ shows the rows that are enabled there.
   QAM and PM modulations and 200000 Bd for FSK, only 1200 Bd for AFSK, 5 - 50 Bd for CW.
   The screen shows the bit rate (symbol rate x bits per symbol); the limits are on the
   symbol rate. The baseband refuses any other setup and sends nothing.
-- Doppler moves the carrier: it starts at the offset (up to +-50 kHz) and drifts up to
-  +-2000 Hz/s during the burst. The guard checks the whole span the carrier covers, from
-  the start offset to the end of the drift, plus the occupied bandwidth, against the
-  region bands and the protected bands. A bandwidth class counts the span as well. The
-  baseband refuses an offset or drift outside these limits, and Doppler on CW or a
-  linear modulation.
-- In continuous TX the Doppler follows a LEO pass between +95 % and -95 % of the Doppler
-  value. The guard checks the carrier +- the full Doppler value, plus the occupied
-  bandwidth, before TX starts. The baseband refuses a drift in continuous TX and a pass
-  shorter than 60 s or longer than 900 s.
+- Doppler in Linear mode moves the carrier: it starts at the offset (up to +-50 kHz) and
+  drifts up to +-2000 Hz/s, in a burst or in continuous TX. The baseband stops the
+  carrier at +-50 kHz. The guard checks the whole span the carrier covers, from the start
+  offset to the end of the drift (the burst, or all 15 minutes of a continuous TX, up to
+  that limit), plus the occupied bandwidth, against the region bands and the protected
+  bands. A bandwidth class counts the span as well. The baseband refuses an offset or
+  drift outside these limits, and Doppler on CW or a linear modulation.
+- In LEO pass mode, only in continuous TX, the Doppler follows a pass between +95 % and
+  -95 % of the peak. The guard checks the carrier +- the full peak, plus the occupied
+  bandwidth, before TX starts. The baseband refuses a pass in a burst and a pass shorter
+  than 60 s or longer than 900 s.
 - The baseband must finish each sample in time (2.28 MS/s, 200 MHz M4). RRC and Gauss
   shaping therefore cap the symbol rate below the general limit (README, What it sends);
   app and baseband apply the same rule.
@@ -111,5 +112,5 @@ screen say how far a frame is from the standard:
   After a restart the app sends a valid frame again.
 - Inverted polarity and channel bit errors are made in the baseband; they do not change
   the bit rate, the bandwidth or the airtime.
-- Doppler is off unless it is set on the Data frame screen or by the `LEO Doppler`
-  profile. It does not change the airtime; it widens the span the guard checks.
+- Doppler is off unless it is set on the Doppler screen. It does not change the airtime;
+  it widens the span the guard checks.

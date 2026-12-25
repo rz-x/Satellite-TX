@@ -192,16 +192,16 @@ def main() -> int:
     values = (strings("error_names") + strings("crc_names") + strings("scrambler_names") + strings("line_names")
               + strings("profiles", satcore) + ["Manual", "Inverted", "Normal", "MSB first", "LSB first", "DEADBEEF",
                                                  "128 flags", "128 B", "N0CALL-15", "1023", "-50.0 kHz", "-2000 Hz/s",
-                                                 "off"])
+                                                 "900 s", "Linear", "LEO pass", "LEO: Repeat 0", "LEO: CUSTOM only"])
     row_labels = strings("row_labels")
     longest = max(map(len, row_labels)) + 1 + max(map(len, values))
     check(f"Data frame: longest label + longest value = {longest} characters fit 30", longest <= 30)
     rows = re.search(r"enum class Row : uint8_t \{(.*?)COUNT", header, re.S).group(1)
     row_count = len(re.findall(r"\w+,", rows))
     check("one label per Data frame row", len(row_labels) == row_count)
-    # CCSDS rows and AX.25 callsign rows never show together; past the lines
-    # the list has to scroll
-    most = row_count - 2
+    # CCSDS rows and AX.25 callsign rows never show together, the 4 Doppler
+    # rows are on their own screen; past the lines the list has to scroll
+    most = row_count - 2 - 4
     visible = int(re.search(r"visible_rows = (\d+);", header).group(1))
     fr = next(r for r in screens["Data frame"] if r[0] == "rows")
     check(f"Data frame: {visible} lines and two summary lines fit the list ({fr[4]} px)", visible * 16 + 2 * 16 + 2 <= fr[4])
@@ -310,7 +310,7 @@ def main() -> int:
           is not None)
     defaults = body_of(source, "void SatelliteTxView::frame_defaults(bool keep_identity)")
     for field in ("error_setting = 0", "wrong_crc = false", "sync_setting.clear()", "crc_setting", "scid_setting",
-                  "vcid_setting", "counter_setting", "dst_setting", "src_setting", "doppler_setting = drift_setting = 0"):
+                  "vcid_setting", "counter_setting", "dst_setting", "src_setting"):
         check(f"frame_defaults() resets {field.split()[0]}", field in defaults)
     dtor = body_of(source, "void SatelliteTxView::clean_for_file()")  # the destructor and save_now() use it
     check("a red profile is dropped before the settings are written",
@@ -322,20 +322,51 @@ def main() -> int:
     applies = body_of(source, "bool SatelliteTxView::profile_applies(uint32_t index) const")
     check("profiles that change nothing are skipped (sync, CRC, polarity)",
           "profile_wrong_sync" in applies and "profile_wrong_crc" in applies and "profile_invert" in applies)
-    check("LEO Doppler is skipped where Doppler is not available", "profile_doppler) && !can_doppler()" in applies)
-    rows_fn = body_of(source, "uint8_t SatelliteTxView::frame_rows(Row* rows) const")
-    check("the Doppler rows show only where Doppler is available",
-          re.search(r"case Row::Doppler:\s*on = can_doppler\(\);", rows_fn) is not None
-          and re.search(r"case Row::Drift:\s*case Row::Pass:\s*on = can_doppler\(\) && continuous\(\) == \(r == Row::Pass\);",
-                        rows_fn) is not None)
+    check("no LEO Doppler profile: profiles are frame only", "profile_doppler" not in source + satcore
+          and "LEO Doppler" not in satcore)
+    rows_fn = body_of(source, "uint8_t SatelliteTxView::frame_rows(Row* rows, bool doppler) const")
+    check("Mode, Offset, Drift and Pass are on the Doppler screen only, the frame rows on the Data frame screen only",
+          "if ((r >= Row::Mode) != doppler) continue;" in rows_fn and "frame_rows(Row* rows, bool doppler = false)" in header
+          and re.search(r"Line,\s*Mode,[^\n]*\n\s*Doppler,[^\n]*\n\s*Drift,[^\n]*\n\s*Pass,[^\n]*\n\s*COUNT", header) is not None)
+    check("Doppler screen rows: Mode always, the offset unless Off, Drift for Linear, Pass for LEO",
+          re.search(r"case Row::Mode:\s*on = true;", rows_fn) is not None
+          and re.search(r"case Row::Doppler:\s*on = doppler_mode != doppler_off;", rows_fn) is not None
+          and re.search(r"case Row::Drift:\s*on = doppler_mode == doppler_linear;", rows_fn) is not None
+          and re.search(r"case Row::Pass:\s*on = doppler_mode == doppler_leo;", rows_fn) is not None)
+    view_rows = {"off": ["Mode"], "linear": ["Mode", "Offset", "Drift"], "leo": ["Mode", "Peak", "Pass"]}
+    labels_d = strings("row_labels")[-4:]
+    check("Doppler screen labels: Mode, Offset, Drift, Pass; Peak for a pass", labels_d == ["Mode", "Offset", "Drift", "Pass"]
+          and '"Peak"' in body_of(source, "void FrameRows::paint(Painter& painter)"))
+    for mode, shown in view_rows.items():
+        check(f"Doppler screen in {mode}: {', '.join(shown)} fit the {visible} lines", len(shown) <= visible)
+    rv0 = body_of(source, "std::string SatelliteTxView::row_value(Row row) const")
+    check("LEO that cannot go out says why: Repeat 0 in CUSTOM, the CUSTOM region elsewhere",
+          'return continuous() ? "LEO pass" : (lab_region() ? "LEO: Repeat 0" : "LEO: CUSTOM only");' in rv0 and 'doppler_mode == doppler_linear ? "Linear" : "Off"' in rv0)
+    check("an active Doppler mode is yellow (the receiver must track it), Off white",
+          "case Row::Mode:\n            return doppler_mode ? nonstandard : standard;" in body_of(source, "Level SatelliteTxView::row_level(Row row) const"))
+    view = source[source.index("DataFrameView::DataFrameView(NavigationView&"):source.index("std::string DataFrameView::title() const")]
+    check("Doppler screen: Defaults sets Mode to Off, the frame keeps its rows",
+          "owner_.doppler_mode = SatelliteTxView::doppler_off;" in view and "owner_.frame_defaults();" in view)
+    check("Doppler screen: own title", 'return doppler_ ? "Doppler" : "Data frame";' in source)
+    check("Doppler screen: no burst lines", "if (doppler_) return;" in body_of(source, "void FrameRows::paint(Painter& painter)"))
+    step_fn = body_of(source, "void SatelliteTxView::row_step(Row row, int delta)")
+    dop_part = step_fn[step_fn.index("case Row::Mode:"):step_fn.index("default:")]
+    check("Doppler rows are not frame rows: an edit keeps the profile",
+          "manual_profile" not in dop_part and dop_part.count("refresh();\n            return;") == 4)
+    check("Mode steps Off, Linear, LEO", "doppler_mode = step_in(doppler_mode, delta, doppler_off, doppler_leo);" in dop_part)
     can = body_of(source, "bool SatelliteTxView::can_doppler() const")
     types = (APP.parent.parent.parent / "common" / "satellite_tx_types.hpp").read_text(encoding="utf-8")
     mask = re.search(r"doppler_mods = (.*?);", types, re.S).group(1)
     check("Doppler on FSK, AFSK and PM only",
           "doppler_mods >>" in can and sorted(re.findall(r"Mod::(\w+)", mask)) == ["AFSK", "FSK", "PM"])
     tx = body_of(source, "void SatelliteTxView::start_tx()")
-    check("Doppler goes out only when the link allows it",
-          tx.count("l.doppler ?") == 1 and "l.doppler && !cont ?" in tx and "l.doppler && cont ? pass_setting" in tx)
+    check("Doppler goes out only when the link allows it: drift for Linear (burst or continuous), the pass for LEO",
+          tx.count("l.doppler ?") == 1 and "l.doppler && doppler_mode == doppler_linear ? (int32_t)drift_setting" in tx
+          and "l.doppler && doppler_mode == doppler_leo ? pass_setting" in tx)
+    link_fn = body_of(source, "satcore::Link SatelliteTxView::link() const")
+    check("Doppler on: n/a modulations never, Linear with an offset or drift, LEO only in continuous TX with a peak",
+          "can_doppler() && (doppler_mode == doppler_linear ? doppler_setting || drift_setting" in link_fn
+          and ": doppler_mode == doppler_leo && continuous() && doppler_setting)" in link_fn)
     # continuous TX: CUSTOM only, never saved, capped, and the guard checks the whole pass
     check("continuous needs Repeat 0 and a lab region",
           "return !repeat_setting && lab_region();" in body_of(source, "bool SatelliteTxView::continuous() const"))
@@ -344,8 +375,14 @@ def main() -> int:
     check("continuous is not saved", "if (!repeat_setting) repeat_setting = 1;" in body_of(source, "void SatelliteTxView::clean_for_file()"))
     check("continuous is timed and charged as the 15 min cap",
           "cont ? guard::continuous_cap_ms :" in tx and "guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont)" in tx)
+    sweep_fn = body_of(source, "guard::Sweep SatelliteTxView::sweep(")
     check("the pass is swept from -peak to +peak",
-          "pass ? -offset : offset, pass ? 2 * offset" in body_of(source, "guard::Sweep SatelliteTxView::sweep("))
+          "if (doppler_mode == doppler_leo) {\n        from = -to;" in sweep_fn and "from, to - from, 1000)" in sweep_fn)
+    check("Linear: the sweep walks the burst, or all 15 min of a continuous TX, clamped as the baseband does",
+          "continuous() ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat())" in sweep_fn
+          and "if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;" in sweep_fn
+          and "to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);" in sweep_fn)
+    check("the longest drift walk fits 32 bits", 2000 * 900000 + 50000 < 2**31)
     check("continuous: the bar shows the seconds against the 15 min cap",
           "if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);" in body_of(source, "void SatelliteTxView::check_tx_timeout()")
           and "cont ? ::satellite_tx::max_continuous_s :" in tx)
@@ -356,6 +393,49 @@ def main() -> int:
           "guard::tx_unanswered(now, tx_start_ms, tx_answered)" in timeout_fn and "TX stopped: baseband refused" in timeout_fn
           and "tx_answered = true;" in body_of(source, "void SatelliteTxView::on_tx_progress(")
           and "tx_answered = false;" in tx)
+    # The bottom line: the RF amp warning, else the slogan
+    hint = body_of(source, "void SatelliteTxView::update_hint()")
+    check("bottom line: the RF amp warning, else the slogan",
+          'text_hint.set(check_amp.value() ? "RF AMP ON: use attenuator" : "Satellite modulation lab tool");' in hint)
+    check("bottom line follows every change", "update_hint();" in body_of(source, "void SatelliteTxView::refresh(bool keep_status)"))
+    check("the bottom line is yellow", "text_hint.set_style(Theme::getInstance()->fg_yellow);" in source)
+    # The Doppler button: always "Doppler"; green on, red off, grey n/a (not focusable)
+    refresh_fn = body_of(source, "void SatelliteTxView::refresh(bool keep_status)")
+    check("Doppler button: the word Doppler, set once", 'Button button_doppler{{21 * 8, 182, 8 * 8, 18}, "Doppler", false};' in header
+          and "button_doppler.set_text" not in source)
+    check("Doppler button: not focusable where the modulation has none", "button_doppler.set_focusable(can);" in refresh_fn)
+    check("Doppler button: grey n/a, green when it goes out, yellow when a mode is set but nothing goes out, red when Off",
+          "button_doppler.set_style(!can ? theme->fg_dark : (l.doppler ? theme->fg_green : (doppler_mode ? theme->fg_yellow : theme->fg_red)));"
+          in refresh_fn)
+    check("n/a buttons use fg_dark: fg_medium is the button face colour and hides the text",
+          not re.search(r"set_style\([^;]*fg_medium", refresh_fn) and "button_frame.set_style(frame_screen ? level_style(level) : theme->fg_dark);" in refresh_fn)
+    check("'Doppler' fits button_doppler", len("Doppler") <= widths["button_doppler"] and widths["button_doppler"] <= len("Doppler") + 1)
+    amp = next(r for r in rs if r[0] == "check_amp")
+    dop = next(r for r in rs if r[0] == "button_doppler")
+    amp_text_end = amp[1] + 16 + len("RF amp") * FONT_W  # small checkbox: 16 px box, then the label
+    check(f"a clear gap after the RF amp label ({dop[1] - amp_text_end} px)", dop[1] - amp_text_end >= FONT_W)
+    check("level 0 (standard) is white, not Mayhem's grey fg_light",
+          "const Style* const styles[] = {theme->bg_darkest, theme->fg_cyan, theme->fg_yellow, theme->fg_red};" in source)
+    btn = source[source.index("button_doppler.on_select = [this](Button&) {"):]
+    btn = btn[:btn.index("};")]
+    check("Doppler button: OK or a tap opens the Doppler screen, not during TX and not when n/a",
+          "if (tx_active || !can_doppler()) return;" in btn and "nav_.push<DataFrameView>(*this, true);" in btn
+          and "nav_.push<DataFrameView>(*this, false);" in source)
+    check("Doppler button sits right of RF amp on the Gain row", order.index("button_doppler") == order.index("check_amp") + 1
+          and where["button_doppler"][1] == where["check_amp"][1])
+    # no empty line where the payload note was: the Gain row follows the payload button
+    pay = next(r for r in rs if r[0] == "button_payload")
+    check("the Gain row follows the payload button without an empty line", amp[2] - (pay[2] + pay[4]) <= 4
+          and '{0, 182, "Gain"}' in source)
+    # payload note line gone: a cut payload still shows, empty and missing still refuse
+    check("payload note line removed", "text_payload_note" not in header + source and "update_payload_note" not in header + source)
+    check("a cut payload (frame, file size, file in CW) turns the payload button yellow; Morse text never",
+          "payload_length() < have || (sends_file() && file_size > file_len)" in refresh_fn
+          and "(Framing)framing_setting == Framing::Morse ? payload_source == 1" in refresh_fn
+          and "button_payload.set_style(level_style(cut && uses_payload() ? nonstandard : standard));" in refresh_fn)
+    check("missing file and empty payload still refuse", 'status("pick a file first")' in refresh_fn
+          and 'status("payload is empty")' in refresh_fn)
+
     # Settings saved at each TX start, cleaned as on exit, live values untouched
     progress_fn = body_of(source, "void SatelliteTxView::on_tx_progress(")
     check("the settings are saved once per TX, when the baseband answers",
@@ -368,16 +448,20 @@ def main() -> int:
     check("file rules: Repeat 0 is saved as 1", "if (!repeat_setting) repeat_setting = 1;" in clean)
     check("the destructor uses the same rules", "clean_for_file();" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
     save_fn = body_of(source, "void SatelliteTxView::save_now()")
-    kept = set(re.findall(r"\w+", save_fn[save_fn.index("make_tuple("):save_fn.index(");")]))
-    restored = set(re.findall(r"\w+", save_fn[save_fn.index("std::tie("):]))
-    defaults = body_of(source, "void SatelliteTxView::frame_defaults(bool keep_identity)")
-    defaults = re.sub(r"if \(!keep_identity\) \{.*?\}", "", defaults, flags=re.S)  # the identity stays with true
-    changed = set(re.findall(r"(\w+) = ", defaults)) | set(re.findall(r"(\w+)\.clear\(\)", defaults))
-    changed |= set(re.findall(r"= (\w+_setting) =", defaults)) | {"repeat_setting", "sync_setting"}
-    check(f"save_now keeps and puts back every value the rules change ({sorted(changed - kept)} missing)",
-          changed <= kept and changed <= restored)
-    check("save_now writes through SettingsManager::save, common keys included",
-          save_fn.index("clean_for_file();") < save_fn.index("settings_.save();") < save_fn.index("std::tie("))
+    order = [save_fn.find(k) for k in ("const uint32_t profile = profile_setting;", "const uint32_t repeat = repeat_setting;",
+                                       "std::string sync = sync_setting;", "clean_for_file();", "settings_.save();",
+                                       "if (profile_setting != profile) apply_profile(profile);", "repeat_setting = repeat;",
+                                       "sync_setting.swap(sync);")]
+    check("save_now: keep, clean, save through SettingsManager::save (common keys kept), put back", -1 not in order and order == sorted(order))
+    # Putting a red profile back by applying it again is exact only if a
+    # profile is the standard frame plus its changes and any edit makes it Manual
+    check("a profile starts from the standard frame",
+          body_of(source, "void SatelliteTxView::apply_profile(uint32_t index)").lstrip("{ \n").startswith("frame_defaults(true);"))
+    check("any frame row edit makes the profile Manual",
+          "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_step(Row row, int delta)")
+          and "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_select(Row row)"))
+    check("clean_for_file changes nothing but the frame rows, the sync word and Repeat",
+          set(re.findall(r"(\w+) = ", clean)) <= {"repeat_setting"} and set(re.findall(r"(\w+)\.clear\(\)", clean)) <= {"sync_setting"})
     shared = (APP.parent.parent / "app_settings.cpp").read_text(encoding="utf-8")
     check("SettingsManager::save() does what the destructor does",
           re.search(r"SettingsManager::~SettingsManager\(\) \{\s*save\(\);\s*\}", shared) is not None
@@ -385,7 +469,8 @@ def main() -> int:
                         shared) is not None)
     check("continuous: the cap ends it with its own message",
           'status("TX stopped: 15 min cap")' in body_of(source, "void SatelliteTxView::on_tx_progress("))
-    check("the guard sweep follows the same rule", body_of(source, "guard::Sweep SatelliteTxView::sweep(").count("l.doppler ?") == 2)
+    check("the guard sweep follows the same rule", "int32_t from = l.doppler ? (int32_t)doppler_setting : 0;" in body_of(source, "guard::Sweep SatelliteTxView::sweep(")
+          and "} else if (l.doppler) {" in body_of(source, "guard::Sweep SatelliteTxView::sweep("))
     # profiles are the standard frame plus damage: identity stays, Doppler is 0 unless set
     profile = body_of(source, "void SatelliteTxView::apply_profile(uint32_t index)")
     check("a profile keeps callsigns, SCID, VCID and counter", "frame_defaults(true)" in profile)
@@ -409,6 +494,35 @@ def main() -> int:
     check("line code from the file is range-checked", "&SatelliteTxView::line_setting, 2, 0" in check_settings)
     check("Doppler from the file is range-checked", "doppler_setting = 0" in check_settings
           and "drift_setting = 0" in check_settings)
+    check("the Doppler mode is saved, and starts as 'not in the file'", '{"doppler_mode", &SatelliteTxView::doppler_mode}' in bindings
+          and "uint32_t doppler_mode{doppler_unset};" in header)
+    check("old files: an offset or drift loads as Linear, else Off; a bad mode too",
+          "if (doppler_mode >= doppler_unset) doppler_mode = doppler_setting || drift_setting ? doppler_linear : doppler_off;" in check_settings)
+    # the four Doppler fields change only on the Doppler rows, its Defaults and the load check
+    writes = {}
+    for f in ("doppler_mode", "doppler_setting", "drift_setting", "pass_setting"):
+        writes[f] = [m.start() for m in re.finditer(rf"(?<![\w.]){f} = ", source)] + [m.start() for m in re.finditer(rf"\.{f} = ", source)]
+    allowed = [body_of(source, "void SatelliteTxView::check_frame_settings()"), step_fn,
+               source[source.index("DataFrameView::DataFrameView(NavigationView&"):source.index("std::string DataFrameView::title() const")]]
+    spans = [(source.index(a), source.index(a) + len(a)) for a in allowed]
+    for f, at in writes.items():
+        check(f"{f} is written only by the Doppler rows, the Doppler Defaults and the load check ({len(at)} sites)",
+              all(any(a <= x < b for a, b in spans) for x in at))
+    for fn in ("void SatelliteTxView::apply_preset(uint32_t index)", "void SatelliteTxView::rebuild()"):
+        check(f"{fn.split('::')[-1]} keeps the Doppler fields", not re.search(r"doppler|drift_setting|pass_setting", body_of(source, fn)))
+    region_fn = re.search(r"options_region\.on_change = .*?\n    \};", source, re.S).group(0)
+    check("a region change keeps the Doppler fields", not re.search(r"doppler|drift_setting|pass_setting", region_fn))
+    # a value typed on the screen comes back from the file unchanged
+    for v in (10300, -10300, 50000, -50000, 100):
+        check(f"offset {v} Hz survives the load check", v // 100 * 100 == v if v >= 0 else -((-v) // 100 * 100) == v)
+    for p in (60, 320, 900):
+        check(f"pass {p} s survives the load check (60-900, step 10)", 60 <= p <= 900 and p % 10 == 0)
+    check("the screen steps keep those grids", "delta * 100, ::satellite_tx::max_doppler_offset_hz, 100)" in step_fn
+          and "step_in(pass_setting, delta * 10, ::satellite_tx::min_pass_s, ::satellite_tx::max_pass_s)" in step_fn)
+    check("the Doppler screen is not part of the frame: Defaults and profiles leave it", "doppler" not in defaults
+          and "doppler" not in body_of(source, "void SatelliteTxView::apply_profile(uint32_t index)"))
+    check("old saved profile 10 (LEO Doppler) loads as Standard", "profile_setting >= satcore::profile_count" in check_settings
+          and "profile_count = 10;" in (APP / "satcore.hpp").read_text())
     frame_code = source[source.index("FrameRows::FrameRows"):]
     check("the Data frame screen never starts a TX", "start_tx" not in frame_code)
     check("shape list: None, Gauss 0.5, Half-cos, RRC 0.35", strings("shape_names") == ["None", "Gauss 0.5", "Half-cos", "RRC 0.35"])

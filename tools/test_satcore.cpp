@@ -272,24 +272,23 @@ static void test_profiles() {
         const char* want;  // one letter per profile, in table order
     };
     static const Case cases[] = {
-        {"CCSDS TM RS", Framing::CcsdsTm, Coding::Rs, "DDDEEEERRRE"},
-        {"CCSDS TM Conv", Framing::CcsdsTm, Coding::Conv, "DDDEEEERRRE"},
-        {"CCSDS TM RS+Conv", Framing::CcsdsTm, Coding::RsConv, "DDDEEEERRRE"},
-        {"Raw Conv", Framing::Raw, Coding::Conv, "DDDEEEDDRDE"},
-        {"CCSDS TM CRC", Framing::CcsdsTm, Coding::Crc, "DNNNNENRNRE"},
-        {"Raw", Framing::Raw, Coding::None, "DNNNNENDNDE"},
-        {"AX.25", Framing::Ax25, Coding::None, "DNNNNDNRNDE"},
+        {"CCSDS TM RS", Framing::CcsdsTm, Coding::Rs, "DDDEEEERRR"},
+        {"CCSDS TM Conv", Framing::CcsdsTm, Coding::Conv, "DDDEEEERRR"},
+        {"CCSDS TM RS+Conv", Framing::CcsdsTm, Coding::RsConv, "DDDEEEERRR"},
+        {"Raw Conv", Framing::Raw, Coding::Conv, "DDDEEEDDRD"},
+        {"CCSDS TM CRC", Framing::CcsdsTm, Coding::Crc, "DNNNNENRNR"},
+        {"Raw", Framing::Raw, Coding::None, "DNNNNENDND"},
+        {"AX.25", Framing::Ax25, Coding::None, "DNNNNDNRND"},
     };
     static const char letters[] = "DERN";
-    check("profiles: 11, Standard first, red ones not saved",
-          satcore::profile_count == 11 && strcmp(satcore::profiles[0].name, "Standard") == 0 &&
+    check("profiles: 10, Standard first, red ones not saved",
+          satcore::profile_count == 10 && strcmp(satcore::profiles[0].name, "Standard") == 0 &&
               (satcore::profiles[0].changes & satcore::profile_saved) && (satcore::profiles[5].changes & satcore::profile_saved));
     int saved = 0;
     for (const auto& p : satcore::profiles) saved += (p.changes & satcore::profile_saved) != 0;
-    check("profiles: only Standard, Polarity flip and LEO Doppler survive a restart",
-          saved == 3 && (satcore::profiles[10].changes & satcore::profile_saved) && (satcore::profiles[10].changes & satcore::profile_doppler));
-    const uint8_t errors[] = {0, 3, 1, 2, 4, 0, 3, 0, 5, 0, 0};
-    const uint8_t bits[] = {0, 0, 4, 24, 0, 0, 0, 0, 0, 0, 0};
+    check("profiles: only Standard and Polarity flip survive a restart (Doppler has its own screen)", saved == 2);
+    const uint8_t errors[] = {0, 3, 1, 2, 4, 0, 3, 0, 5, 0};
+    const uint8_t bits[] = {0, 0, 4, 24, 0, 0, 0, 0, 0, 0};
     for (uint8_t i = 0; i < satcore::profile_count; i++) {
         char label[96];
         snprintf(label, sizeof(label), "profile %s: errors %u, %u bits", satcore::profiles[i].name, errors[i], bits[i]);
@@ -303,8 +302,7 @@ static void test_profiles() {
                                 ((p.changes & satcore::profile_wrong_sync) && sf.sync_bits != 0);
             const uint8_t min_preamble = c.f == Framing::Ax25 ? 1 : 0;
             const bool nonstandard = ((p.changes & satcore::profile_weak_sync) && sf.preamble > min_preamble) ||
-                                     ((p.changes & satcore::profile_invert) && c.f != Framing::Ax25) ||  // NRZ-I does not care
-                                     (p.changes & satcore::profile_doppler);                             // yellow rows: the receiver must track
+                                     ((p.changes & satcore::profile_invert) && c.f != Framing::Ax25);  // NRZ-I does not care
             got += letters[(int)satcore::expectation(satcore::has_fec(c.f, c.c), broken, p.errors, p.error_bits ? p.error_bits : 4,
                                                      nonstandard)];
         }

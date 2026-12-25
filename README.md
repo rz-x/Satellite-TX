@@ -35,10 +35,10 @@ What you get:
 - CCSDS TM, AX.25, raw and PRBS framing, with CRC, Reed-Solomon and convolutional
   coding
 - a Data frame screen that changes the frame on purpose: bit errors on the channel bits,
-  preamble, sync word, CRC, polarity, headers, and ten ready-made damage profiles
-- Doppler offset and drift on FSK, GFSK/GMSK, AFSK and PCM/PM
-- continuous TX for up to 15 minutes on a cable (`CUSTOM` only), with Doppler that follows
-  a whole LEO pass
+  preamble, sync word, CRC, polarity, headers, and nine ready-made damage profiles
+- a Doppler screen for FSK, GFSK/GMSK, AFSK and PCM/PM: a straight offset and drift, or
+  the curve of a whole LEO pass
+- continuous TX for up to 15 minutes on a cable (`CUSTOM` only)
 - region limits and a list of protected bands that no setting can switch off
 
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
@@ -49,8 +49,8 @@ measured yet. See [Limitations](#limitations).
 keeps the modulations and framings that satellites use most often. Removed for space:
 32APSK, pi/4-DQPSK, 4FSK, PCM/PSK/PM (PM on a subcarrier), RRC 0.2 and 0.5, Gauss BT 0.3,
 CCSDS TC with BCH, AX100, Doppler on CW, frames per burst, a frame counter that moves in
-continuous TX, and the presets 8PSK 28k8 raw, 16APSK 38k4 raw and AX.25 BPSK 1200. They
-may come back if space allows.
+continuous TX, the line that showed the payload size, and the presets 8PSK 28k8 raw,
+16APSK 38k4 raw and AX.25 BPSK 1200. They may come back if space allows.
 
 ## Where the code is
 
@@ -135,8 +135,8 @@ If you change a field, the preset line shows `Custom` until the settings match a
 
 ## Using it
 
-The app is in the **Transmit** menu. The main screen holds the link; the Data frame
-screen holds the frame details.
+The app is in the **Transmit** menu. The main screen holds the link, the Data frame
+screen holds the frame details and the Doppler screen holds the Doppler.
 
 | Field | Meaning |
 | --- | --- |
@@ -145,15 +145,17 @@ screen holds the frame details.
 | Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
 | Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape. |
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
-| Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` and does nothing. |
+| Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` in dim text and does nothing. |
 | Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
 | Payload | `Text`: up to 64 characters. `File`: the first 512 bytes of any file, sent as they are. |
 | Repeat | 1 - 20 times back to back. In `CUSTOM` also 0: continuous TX. |
 | Gain | TX VGA gain, limited by the region |
 | RF amp | Only in `CUSTOM`, off at every start |
+| Doppler | Right of RF amp: green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
 
-- The line under the payload shows how many bytes go out. A longer payload is cut to fit
-  the frame.
+- A payload longer than the frame takes is cut to fit. The payload button then turns
+  yellow, as it does for a file in Morse (CW sends the text, not the file). With no file
+  picked, or an empty text, TX refuses and the status line says why.
 - The summary line shows the symbol rate behind the bit rate, the airtime, the occupied
   bandwidth and the repeat count, for example `19200 Bd 213ms bw 25k x2`. With Conv it
   adds the data rate (half the bit rate) when the line has room. In continuous TX it reads
@@ -161,13 +163,15 @@ screen holds the frame details.
 - The arrow keys move by rows: up and down go to the row above or below, left and right
   to the field before or after in reading order. Left or up on Region goes to the back
   button.
+- The bottom line reads `Satellite modulation lab tool` in yellow. While the RF amp is on,
+  it shows `RF AMP ON: use attenuator` instead.
 - TX changes to STOP while the app sends.
 - On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
 
 Next to the frequency, `LIMIT` means the region's band ends there and `BLOCKED` means the
 frequency is on the list of protected bands (GNSS, aeronautical, distress, satellite
 segments). Those stay blocked in every region. With Doppler on, both tags look at the
-whole span the carrier covers during the burst, not only at the frequency field.
+whole span the carrier covers during the TX, not only at the frequency field.
 
 ### Continuous TX
 
@@ -184,13 +188,42 @@ and a whole Doppler pass.
   radio half a second later if the baseband does not report.
 - The RF amp rules do not change.
 
-With Doppler on (FSK, GFSK/GMSK, AFSK and PM), continuous TX does not use a fixed drift. The
-Drift row becomes `Pass`, 60 - 900 s, and the carrier follows the Doppler curve of a LEO
-pass of that length: it starts at +95 % of the Doppler value, crosses 0 in the middle, ends
-at -95 % and stays there if the TX goes on. The curve is
+Doppler works in continuous TX in both modes; `LEO pass` needs it. See [Doppler](#doppler).
+
+## Doppler
+
+The Doppler button on the main screen opens the Doppler screen. Doppler is made in the
+baseband: FSK, AFSK and PM add it to the phase they already keep. CW and the linear
+modulations (BPSK, QPSK, OQPSK, 8PSK, 16APSK, 16QAM) have no Doppler in this version: the
+Doppler button is grey, and a mode set earlier is not sent.
+
+| Row | Values | Notes |
+| --- | --- | --- |
+| Mode | Off, Linear, LEO pass | yellow when on: the receiver must track the frequency |
+| Offset | -50.0 to +50.0 kHz, step 0.1 kHz | Linear: the carrier offset at the start of each TX |
+| Peak | -50.0 to +50.0 kHz, step 0.1 kHz | LEO pass: the Doppler at the ends of the pass (same value as Offset) |
+| Drift | -2000 to +2000 Hz/s, step 10 Hz/s | Linear: how fast the offset moves |
+| Pass | 60 - 900 s, step 10 s | LEO pass: the length of the pass |
+
+- Up and down pick a row. Left, right or the encoder change the value. On Offset, Drift
+  and Pass left and right take big steps (1 kHz, 100 Hz/s, 100 s) and the encoder small
+  ones (100 Hz, 10 Hz/s, 10 s).
+- `Defaults` sets Mode to Off. The values stay for the next time.
+- The Doppler is not part of the frame: the Data frame `Defaults`, the profiles and a
+  framing change leave it as it is.
+
+Linear works in a burst and in continuous TX. Each TX starts at the offset and moves by the
+drift; repeats carry on the drift. The carrier stops at +-50 kHz and stays there, so a long
+or continuous TX never walks further. The region check covers the whole walk: the burst,
+or all 15 minutes of a continuous TX, up to that limit.
+
+LEO pass works only in continuous TX (Repeat 0, `CUSTOM`). Otherwise no Doppler is sent,
+the Doppler button is yellow and the Mode row says what is missing: `LEO: Repeat 0` in
+`CUSTOM`, `LEO: CUSTOM only` in the other regions, where Repeat 0 is not offered. The carrier follows the Doppler
+curve of a LEO pass of the set length: it starts at +95 % of the peak, crosses 0 in the
+middle, ends at -95 % and stays there if the TX goes on. The curve is
 f(t) = -f_max (t - t_c) / sqrt((t - t_c)^2 + tau^2), with tau set for the 95 % ends. The
-phase stays continuous. The region check covers the carrier +- the Doppler value before
-TX starts.
+phase stays continuous. The region check covers the carrier +- the peak before TX starts.
 
 ## Data frame
 
@@ -198,9 +231,8 @@ The Data frame screen controls how the bit stream is built before modulation. Th
 defaults always give a valid, standard frame for the framing on the main screen. Every
 change is deliberate, and its colour says how far it moves the frame from the standard.
 
-- Up and down pick a row. Left, right or the encoder change the value. On the Doppler,
-  Drift and Pass rows left and right take big steps (1 kHz, 100 Hz/s, 100 s) and the
-  encoder small ones (100 Hz, 10 Hz/s, 10 s). OK opens the keyboard on text rows (sync word, callsigns).
+- Up and down pick a row. Left, right or the encoder change the value. OK opens the
+  keyboard on text rows (sync word, callsigns).
 - Rows that do not apply to the framing are not shown. When there are more rows than
   lines (CCSDS with N bits), the list scrolls with the selection.
 - The bottom lines show the burst size against the 4096-bit buffer, the state of the
@@ -214,7 +246,7 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | --- | --- | --- |
 | White | Standard | the defaults |
 | Cyan | Changed, still standard: a normal decoder reads it | other SCID, VCID, callsigns, start counter, longer preamble |
-| Yellow | Non-standard: the receiver needs matching settings | custom sync word, inverted polarity, other bit order, other scrambler, other CRC type, shorter preamble or other pattern, Doppler (the receiver must track the frequency) |
+| Yellow | Non-standard: the receiver needs matching settings | custom sync word, inverted polarity, other bit order, other scrambler, other CRC type, shorter preamble or other pattern |
 | Red | Deliberately broken | wrong CRC, bit errors, the inverted standard sync word |
 
 | Row | Values | Notes |
@@ -232,9 +264,6 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | Dest, Source | `CALL-SSID`, 6 characters, SSID 0 - 15 | AX.25 |
 | Scrambler | None, CCSDS, G3RUH | default: the framing's own |
 | Line code | NRZ-L, NRZ-M, Bi-phase | link setting, part of the presets, not coloured |
-| Doppler | off, -50.0 to +50.0 kHz, step 0.1 kHz | carrier offset at the start of the burst; below a separator line, as it is a channel effect, not part of the frame; FSK, GFSK/GMSK, AFSK and PM only |
-| Drift | -2000 to +2000 Hz/s, step 10 Hz/s | how fast the offset moves during the burst; not in continuous TX |
-| Pass | 60 - 900 s, step 10 s | continuous TX only: the length of the LEO pass; Doppler is then its peak |
 
 Order of the stream: preamble, then header, payload and CRC, then bit order, then RS,
 then the scrambler, then sync word and the line format (HDLC for AX.25). Bit order works on the frame bytes including the
@@ -252,16 +281,6 @@ The preamble and the first sync word are never hit, so the receiver can still lo
 
 After the TX the status line shows how many bits were flipped. A new random seed is used
 for every TX.
-
-Doppler is made in the baseband: FSK, AFSK and PM add it to the phase they already
-keep. CW and the linear modulations (BPSK, QPSK, OQPSK, 8PSK, 16APSK, 16QAM) have no
-Doppler in this version: the rows and the `LEO Doppler` profile are hidden
-there, and a value set earlier is not sent. Each TX starts at the Doppler offset and moves by the drift;
-repeats carry on the drift. A burst is at most 60 s, so it shows only a slice of a pass:
-a constant offset and a straight-line drift. For the whole S-curve of a pass use
-[Continuous TX](#continuous-tx).
-Offset and drift are both 0 (off) on a fresh install, after `Defaults`, after a framing
-change and with a settings file from before Doppler.
 
 ### Profiles
 
@@ -281,20 +300,18 @@ rejected.
 | Bad CRC | wrong CRC, no bit errors | reject (TM, AX.25) | reject (TM, AX.25) |
 | Heavy noise | BER 1e-2 | reject | reject (no FEC) |
 | Wrong sync | inverted sync word | reject | reject |
-| LEO Doppler | +10.0 kHz, -120 Hz/s, no bit errors | edge (the receiver must track) | edge (the receiver must track) |
 
 A profile that would change nothing is skipped: `Bad CRC` on a framing without a CRC (Raw,
 PRBS), `Wrong sync` on a framing without a sync word (Raw, AX.25, PRBS) and
 `Polarity flip` on AFSK. A profile keeps the callsigns, SCID, VCID and start counter; it
-resets the other rows, Doppler included, before its own changes.
+resets the other rows before its own changes. Doppler is on its own screen, not in a profile.
 
 The rule behind the expectation, for a receiver set up for the standard frame:
 
 1. Reject: a wrong CRC, a sync word the receiver does not look for, or BER 1e-2.
 2. Reject (no FEC): any bit error when the framing has no FEC (Raw without Conv,
    CCSDS TM with CRC only, AX.25).
-3. Edge: a burst, BER 1e-3, more than 8 flipped bits, or any yellow setting (Doppler
-   included).
+3. Edge: a burst, BER 1e-3, more than 8 flipped bits, or any yellow setting.
 4. Decode: everything else.
 
 ### What is saved
@@ -307,9 +324,14 @@ running TX keeps its red settings and Repeat 0, only the file leaves them out.
 The Data frame rows are saved with the other settings in `tx_satellite`, except the red
 ones: bit errors, the wrong CRC and an inverted standard sync word are never written, so
 after a restart the frame is valid again. A profile name is kept only if it has no red
-setting (`Standard`, `Polarity flip` and `LEO Doppler`); after any other profile the next
-start shows `Standard`. Doppler, drift and the pass length are saved. Values read from the file are range
-checked.
+setting (`Standard` and `Polarity flip`); after any other profile the next start shows
+`Standard`. A file saved on the old `LEO Doppler` profile starts on `Standard`. Values read
+from the file are range checked.
+
+The Doppler mode, offset, drift and pass length are saved (`doppler_mode`,
+`doppler_offset`, `doppler_drift`, `doppler_pass`). A file from before `doppler_mode`
+starts in Linear if it has an offset or a drift, else Off. A saved `LEO pass` comes back
+with Repeat 1, so it stays yellow (`LEO: Repeat 0`) until Repeat is set to 0 again.
 
 The bit rate is saved as `bitrate`. A file from before it has only `rate` (the symbol
 rate) and the old modulation numbers; both are converted when the app starts. A file that
@@ -336,12 +358,12 @@ and some things are cut back because of them:
   real time.
 - A burst is 60 s at most, so it shows a slice of a pass. The whole pass needs continuous
   TX, which runs only in `CUSTOM`, for 15 minutes at most, and repeats one frame without
-  moving its counter.
+  moving its counter. A Linear drift stops at +-50 kHz.
 - 16APSK and 16QAM are limited in accuracy by the 8-bit DAC.
 - Gaussian shapes are offered only below their rate cap. Lower the bit rate first to see
   them.
-- After you switch from FSK to a PSK or QAM modulation, the "LEO Doppler" profile name stays
-  on the Data frame screen, but no Doppler is sent.
+- The line under the payload that showed the payload size was removed to make room for
+  the Doppler screen. A cut payload still turns the payload button yellow.
 - Not everything fits in the 40 kB. This version keeps the most common modulations,
   shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
