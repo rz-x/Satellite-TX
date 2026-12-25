@@ -299,6 +299,11 @@ The rule behind the expectation, for a receiver set up for the standard frame:
 
 ### What is saved
 
+The settings are written to `tx_satellite` when you leave the app and at every TX start,
+as soon as the baseband has taken the setup. Pulling the USB cable or flashing loses at
+most the changes made since the last TX. Both writes follow the same rules below; the
+running TX keeps its red settings and Repeat 0, only the file leaves them out.
+
 The Data frame rows are saved with the other settings in `tx_satellite`, except the red
 ones: bit errors, the wrong CRC and an inverted standard sync word are never written, so
 after a restart the frame is valid again. A profile name is kept only if it has no red

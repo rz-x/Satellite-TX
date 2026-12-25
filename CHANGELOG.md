@@ -3,6 +3,17 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.1.1 - 2026-12-25
+
+### Changed
+
+- The settings are saved at every TX start, once the baseband has taken the setup, and not
+  only when you leave the app. Pulling the USB cable or flashing no longer loses the last
+  setup. The file is the same as leaving the app would write: red settings and Repeat 0
+  are left out, and the running TX keeps them.
+- Mayhem's `SettingsManager` has a new `save()`, which writes the file the same way its
+  destructor does.
+
 ## v2.1 - 2026-12-25
 
 ### Added

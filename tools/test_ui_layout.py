@@ -312,7 +312,7 @@ def main() -> int:
     for field in ("error_setting = 0", "wrong_crc = false", "sync_setting.clear()", "crc_setting", "scid_setting",
                   "vcid_setting", "counter_setting", "dst_setting", "src_setting", "doppler_setting = drift_setting = 0"):
         check(f"frame_defaults() resets {field.split()[0]}", field in defaults)
-    dtor = body_of(source, "SatelliteTxView::~SatelliteTxView()")
+    dtor = body_of(source, "void SatelliteTxView::clean_for_file()")  # the destructor and save_now() use it
     check("a red profile is dropped before the settings are written",
           "profile_saved" in dtor and "frame_defaults(" in dtor)
     check("a hand-typed red sync word is not written either", "row_level(Row::Sync) == corrupted" in dtor)
@@ -341,7 +341,7 @@ def main() -> int:
           "return !repeat_setting && lab_region();" in body_of(source, "bool SatelliteTxView::continuous() const"))
     check("Repeat 0 is offered only in a lab region",
           "field_repeat.set_range(!lab_region(), 20);" in body_of(source, "void SatelliteTxView::update_gain_range()"))
-    check("continuous is not saved", "if (!repeat_setting) repeat_setting = 1;" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
+    check("continuous is not saved", "if (!repeat_setting) repeat_setting = 1;" in body_of(source, "void SatelliteTxView::clean_for_file()"))
     check("continuous is timed and charged as the 15 min cap",
           "cont ? guard::continuous_cap_ms :" in tx and "guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont)" in tx)
     check("the pass is swept from -peak to +peak",
@@ -356,6 +356,33 @@ def main() -> int:
           "guard::tx_unanswered(now, tx_start_ms, tx_answered)" in timeout_fn and "TX stopped: baseband refused" in timeout_fn
           and "tx_answered = true;" in body_of(source, "void SatelliteTxView::on_tx_progress(")
           and "tx_answered = false;" in tx)
+    # Settings saved at each TX start, cleaned as on exit, live values untouched
+    progress_fn = body_of(source, "void SatelliteTxView::on_tx_progress(")
+    check("the settings are saved once per TX, when the baseband answers",
+          re.search(r"if \(!tx_answered\) \{\s*tx_answered = true;\s*save_now\(\);\s*\}", progress_fn) is not None
+          and "save_now" not in tx)
+    clean = body_of(source, "void SatelliteTxView::clean_for_file()")
+    check("file rules: a red profile goes back to the standard frame, identity kept",
+          "!(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);" in clean)
+    check("file rules: a red sync word is not saved", "if (row_level(Row::Sync) == corrupted) sync_setting.clear();" in clean)
+    check("file rules: Repeat 0 is saved as 1", "if (!repeat_setting) repeat_setting = 1;" in clean)
+    check("the destructor uses the same rules", "clean_for_file();" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
+    save_fn = body_of(source, "void SatelliteTxView::save_now()")
+    kept = set(re.findall(r"\w+", save_fn[save_fn.index("make_tuple("):save_fn.index(");")]))
+    restored = set(re.findall(r"\w+", save_fn[save_fn.index("std::tie("):]))
+    defaults = body_of(source, "void SatelliteTxView::frame_defaults(bool keep_identity)")
+    defaults = re.sub(r"if \(!keep_identity\) \{.*?\}", "", defaults, flags=re.S)  # the identity stays with true
+    changed = set(re.findall(r"(\w+) = ", defaults)) | set(re.findall(r"(\w+)\.clear\(\)", defaults))
+    changed |= set(re.findall(r"= (\w+_setting) =", defaults)) | {"repeat_setting", "sync_setting"}
+    check(f"save_now keeps and puts back every value the rules change ({sorted(changed - kept)} missing)",
+          changed <= kept and changed <= restored)
+    check("save_now writes through SettingsManager::save, common keys included",
+          save_fn.index("clean_for_file();") < save_fn.index("settings_.save();") < save_fn.index("std::tie("))
+    shared = (APP.parent.parent / "app_settings.cpp").read_text(encoding="utf-8")
+    check("SettingsManager::save() does what the destructor does",
+          re.search(r"SettingsManager::~SettingsManager\(\) \{\s*save\(\);\s*\}", shared) is not None
+          and re.search(r"void SettingsManager::save\(\) \{\s*copy_from_radio_model\(settings_\);\s*save_settings\(app_name_, bindings_\);",
+                        shared) is not None)
     check("continuous: the cap ends it with its own message",
           'status("TX stopped: 15 min cap")' in body_of(source, "void SatelliteTxView::on_tx_progress("))
     check("the guard sweep follows the same rule", body_of(source, "guard::Sweep SatelliteTxView::sweep(").count("l.doppler ?") == 2)
