@@ -34,7 +34,6 @@ struct Link {
     uint32_t rate;       // channel symbol rate; with Manchester the bit rate
     uint32_t deviation;  // Hz, or mrad for PM
     uint8_t flags;       // ::satellite_tx::flag
-    uint8_t subcarrier;  // PM subcarrier ratio, 0 = none
     bool doppler = false;
 };
 
@@ -46,7 +45,6 @@ enum class LinkError : uint8_t {
     RateHigh,
     BadDeviation,
     BadFlags,
-    BadSubcarrier,
 };
 
 // Same rules as SatelliteTxProcessor::accept(); the PC test keeps the two in step.

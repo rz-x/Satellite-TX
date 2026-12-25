@@ -64,7 +64,6 @@ LinkError check_link(const Link& link) {
 
     if (manchester && !one_bit) return LinkError::BadFlags;
     if ((link.flags & flag::diff) && !one_bit && m != Mod::QPSK) return LinkError::BadFlags;
-    if (link.subcarrier != 0 && m != Mod::PM) return LinkError::BadSubcarrier;
     // Doppler turns the phase the FSK, PM and CW paths keep anyway
     if (link.doppler && !((doppler_mods >> (int)m) & 1)) return LinkError::BadFlags;
 
@@ -89,10 +88,6 @@ LinkError check_link(const Link& link) {
             if (link.shape != Shape::Plain) return LinkError::BadShape;
             if (rate_in(rate, min_data_rate, max_linear_rate) != LinkError::None) return rate_in(rate, min_data_rate, max_linear_rate);
             if (link.deviation < min_pm_index || link.deviation > max_pm_index) return LinkError::BadDeviation;
-            if (link.subcarrier == 0) return LinkError::None;
-            if (manchester) return LinkError::BadFlags;
-            if (link.subcarrier > max_subcarrier_ratio || link.subcarrier * rate > max_subcarrier_hz)
-                return LinkError::BadSubcarrier;
             return LinkError::None;
         default:
             if (gauss) return LinkError::BadShape;
@@ -117,17 +112,9 @@ uint32_t occupied_bw_hz(const Link& link) {
         case Mod::CW:
             bw = 500;
             break;
-        case Mod::PM: {
-            // Carson with the index in rad: 2 (m + 1) fmax. On a subcarrier the second
-            // harmonic already holds more than 1 % at m = 0.8, so give it m + 1.2.
-            if (link.subcarrier) {
-                const uint64_t fmax = (uint64_t)link.subcarrier * rate + rate;
-                bw = 2ull * (link.deviation + 1200) * fmax / 1000;
-            } else {
-                bw = 2ull * (link.deviation + 1000) * rate / 1000;
-            }
+        case Mod::PM:
+            bw = 2ull * (link.deviation + 1000) * rate / 1000;  // Carson with the index in rad: 2 (m + 1) fmax
             break;
-        }
         default:
             // RRC 0.35, or half-cosine edges: 99 % power measured at 2.82 x rate
             bw = link.shape == Shape::RRC035 ? rate * 135 / 100 : rate * 16 / 5;

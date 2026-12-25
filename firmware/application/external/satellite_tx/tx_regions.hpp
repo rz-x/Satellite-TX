@@ -18,15 +18,16 @@ struct Band {
     uint32_t hi_khz;
 };
 
+// One band per region (the generator refuses more); the order keeps
+// the row at 32 bytes.
 struct Region {
     char name[9];
-    Band bands[3];
-    uint8_t band_count;
+    uint8_t duty_pct;    // 0 = no duty-cycle limit
+    bool lab;            // bench row: the RF amp and continuous TX are allowed here
+    uint8_t gap_factor;  // silence >= gap_factor x airtime; 0 = none
+    Band band;
     uint32_t max_bw_hz;      // 0 = no class limit
-    uint8_t duty_pct;        // 0 = no duty-cycle limit
-    bool lab;                // bench row: the RF amp is allowed here
     uint16_t max_tx_ms;      // one transmission; 0 = app cap (60 s)
-    uint8_t gap_factor;      // silence >= gap_factor x airtime; 0 = none
     uint16_t min_gap_ms;     // silence >= min_gap_ms; 0 = none
     uint8_t tx_gain_cap_db;  // TX VGA gain cap
 };
@@ -34,15 +35,15 @@ struct Region {
 inline constexpr uint8_t region_count = 9;
 
 inline constexpr Region regions[region_count] = {
-    {"CUSTOM", {{1000u, 6000000u}}, 1, 0u, 0, true, 0, 0, 0, 47},
-    {"EU433-LP", {{433050u, 434790u}}, 1, 0u, 0, false, 0, 0, 0, 37},
-    {"EU868", {{868000u, 868600u}}, 1, 0u, 1, false, 0, 0, 0, 37},
-    {"US915", {{902000u, 928000u}}, 1, 0u, 0, false, 0, 0, 0, 33},
-    {"US2400", {{2400000u, 2483500u}}, 1, 0u, 0, false, 0, 0, 0, 33},
-    {"US433", {{433050u, 434790u}}, 1, 1082000u, 0, false, 1000, 30, 10000, 12},
-    {"CA915", {{902000u, 928000u}}, 1, 0u, 0, false, 0, 0, 0, 33},
-    {"CA2400", {{2400000u, 2483500u}}, 1, 0u, 0, false, 0, 0, 0, 33},
-    {"CA433", {{433050u, 434790u}}, 1, 1082000u, 0, false, 1000, 30, 10000, 12},
+    {"CUSTOM", 0, true, 0, {1000u, 6000000u}, 0u, 0, 0, 47},
+    {"EU433-LP", 0, false, 0, {433050u, 434790u}, 0u, 0, 0, 37},
+    {"EU868", 1, false, 0, {868000u, 868600u}, 0u, 0, 0, 37},
+    {"US915", 0, false, 0, {902000u, 928000u}, 0u, 0, 0, 33},
+    {"US2400", 0, false, 0, {2400000u, 2483500u}, 0u, 0, 0, 33},
+    {"US433", 0, false, 30, {433050u, 434790u}, 1082000u, 1000, 10000, 12},
+    {"CA915", 0, false, 0, {902000u, 928000u}, 0u, 0, 0, 33},
+    {"CA2400", 0, false, 0, {2400000u, 2483500u}, 0u, 0, 0, 33},
+    {"CA433", 0, false, 30, {433050u, 434790u}, 1082000u, 1000, 10000, 12},
 };
 
 // Hard deny list: wins over every region.

@@ -25,19 +25,19 @@ using satcore::LinkError;
 // before "bitrate" still count pi/4-DQPSK (6) and 32APSK (10), see the
 // constructor. An empty name is a removed modulation (4FSK, for space).
 const ModEntry SatelliteTxView::modulation_table[modulation_count] = {
-    {"FSK", Mod::FSK, 0, false},
-    {"", Mod::FSK, 0, false},
-    {"AFSK", Mod::AFSK, 0, false},
-    {"BPSK", Mod::BPSK, 0, false},
-    {"QPSK", Mod::QPSK, 0, false},
-    {"DQPSK", Mod::QPSK, flag::diff, false},
-    {"OQPSK", Mod::OQPSK, 0, false},
-    {"8PSK", Mod::PSK8, 0, false},
-    {"16APSK", Mod::APSK16, 0, false},
-    {"16QAM", Mod::QAM16, 0, false},
-    {"PCM/PM", Mod::PM, 0, false},
-    {"PCM/PSK/PM", Mod::PM, 0, true},
-    {"CW", Mod::CW, 0, false},
+    {"FSK", Mod::FSK, 0},
+    {"", Mod::FSK, 0},
+    {"AFSK", Mod::AFSK, 0},
+    {"BPSK", Mod::BPSK, 0},
+    {"QPSK", Mod::QPSK, 0},
+    {"DQPSK", Mod::QPSK, flag::diff},
+    {"OQPSK", Mod::OQPSK, 0},
+    {"8PSK", Mod::PSK8, 0},
+    {"16APSK", Mod::APSK16, 0},
+    {"16QAM", Mod::QAM16, 0},
+    {"PCM/PM", Mod::PM, 0},
+    {"", Mod::PM, 0},  // PCM/PSK/PM, removed for space; saved indexes keep the slot
+    {"CW", Mod::CW, 0},
 };
 
 // The first one is what a fresh install starts with. Names give the bit
@@ -46,14 +46,10 @@ const Preset SatelliteTxView::presets[preset_count] = {
     {"BPSK 9600 CCSDS TM", 3, 9600, (uint8_t)Shape::RRC035, 0, Framing::CcsdsTm, Coding::Rs, LineCode::NrzL},
     {"QPSK 38k4 CCSDS RS+CC", 4, 19200, (uint8_t)Shape::RRC035, 0, Framing::CcsdsTm, Coding::RsConv, LineCode::NrzL},
     {"OQPSK 19k2 CCSDS", 6, 9600, (uint8_t)Shape::RRC035, 0, Framing::CcsdsTm, Coding::Rs, LineCode::NrzL},
-    {"8PSK 28k8 raw", 7, 9600, (uint8_t)Shape::RRC035, 0, Framing::Raw, Coding::None, LineCode::NrzL},
-    {"16APSK 38k4 raw", 8, 9600, (uint8_t)Shape::RRC035, 0, Framing::Raw, Coding::None, LineCode::NrzL},
     {"GMSK 9600 CCSDS", 0, 9600, (uint8_t)Shape::GaussBT05, 2400, Framing::CcsdsTm, Coding::Rs, LineCode::NrzL},
     {"PCM/PM 2000 BPL", 10, 2000, (uint8_t)Shape::Plain, 1000, Framing::CcsdsTm, Coding::Rs, LineCode::BiphaseL},
-    {"PCM/PSK/PM 2000", 11, 2000, 8, 1000, Framing::CcsdsTm, Coding::Rs, LineCode::NrzL},
     {"AX.25 AFSK 1200", 2, 1200, (uint8_t)Shape::Plain, 3000, Framing::Ax25, Coding::None, LineCode::NrzL},
     {"AX.25 GFSK 9600 G3RUH", 0, 9600, (uint8_t)Shape::GaussBT05, 3000, Framing::Ax25, Coding::None, LineCode::NrzL},
-    {"AX.25 BPSK 1200", 3, 1200, (uint8_t)Shape::Plain, 0, Framing::Ax25, Coding::None, LineCode::NrzL},
     {"BER PRBS-15 BPSK 9600", 3, 9600, (uint8_t)Shape::RRC035, 0, Framing::Prbs15, Coding::None, LineCode::NrzL},
     {"CW ID 20 Bd", 12, 20, (uint8_t)Shape::Plain, 0, Framing::Morse, Coding::None, LineCode::NrzL},
     {"Carrier 5 s", 12, 20, (uint8_t)Shape::Plain, 0, Framing::Carrier, Coding::None, LineCode::NrzL},
@@ -65,7 +61,6 @@ namespace {
 const uint32_t data_rates[] = {1000, 1200, 2000, 2400, 4000, 4800, 8000, 9600, 16000, 19200,
                                32000, 38400, 57600, 64000, 100000, 200000};
 const uint32_t cw_rates[] = {5, 10, 15, 20, 25, 30, 40, 50};
-const uint8_t subcarrier_ratios[] = {2, 4, 8, 16, 32};
 
 const char* const framing_names[] = {"Raw", "PRBS-9", "PRBS-15", "PRBS-23", "AX.25 UI",
                                      "CCSDS TM", "", "", "Morse", "Carrier"};
@@ -81,7 +76,7 @@ const char* const crc_names[] = {"None", "CRC-16 CCITT", "CRC-16 X.25", "CRC-32"
 const char* const scrambler_names[] = {"None", "CCSDS", "G3RUH"};
 const char* const row_labels[] = {"Profile", "Errors", "Error bits", "Preamble", "Pattern", "CRC", "Polarity",
                                   "Bit order", "Sync word", "SCID", "VCID", "Start count", "Dest", "Source",
-                                  "Scrambler", "Line code", "Doppler", "Drift"};
+                                  "Scrambler", "Line code", "Doppler", "Drift", "Pass"};
 const char* const level_words[] = {"standard", "custom", "non-standard", "CORRUPTED"};
 const char* const outcome_words[] = {"expect: decode", "expect: edge", "expect: reject", "expect: reject (no FEC)"};
 static_assert(sizeof(row_labels) / sizeof(row_labels[0]) == (size_t)Row::COUNT, "a label per row");
@@ -240,10 +235,6 @@ Shape SatelliteTxView::shape() const {
     return shape_setting < (uint32_t)Shape::COUNT ? (Shape)shape_setting : Shape::Plain;  // the constructor maps removed ones
 }
 
-uint8_t SatelliteTxView::subcarrier() const {
-    return modulation().subcarrier ? (uint8_t)subcarrier_setting : 0;
-}
-
 uint8_t SatelliteTxView::flags() const {
     const Framing framing = (Framing)framing_setting;
     uint8_t f = modulation().flags;
@@ -275,8 +266,8 @@ uint8_t SatelliteTxView::bits() const {
 
 satcore::Link SatelliteTxView::link() const {
     const Mod m = modulation().mod;
-    return {m, shape(), rate_setting, uses_deviation(m) ? deviation_setting : 0, flags(), subcarrier(),
-            can_doppler() && (doppler_setting || drift_setting)};
+    return {m, shape(), rate_setting, uses_deviation(m) ? deviation_setting : 0, flags(),
+            can_doppler() && (doppler_setting || (drift_setting && !continuous()))};
 }
 
 uint8_t SatelliteTxView::region_index() const {
@@ -297,7 +288,11 @@ bool SatelliteTxView::sends_file() const {
 }
 
 uint32_t SatelliteTxView::repeat() const {
-    return (Framing)framing_setting == Framing::Carrier ? 1 : repeat_setting;
+    return (Framing)framing_setting == Framing::Carrier || !repeat_setting ? 1 : repeat_setting;
+}
+
+bool SatelliteTxView::continuous() const {
+    return !repeat_setting && lab_region();
 }
 
 size_t SatelliteTxView::payload_length() const {
@@ -312,10 +307,7 @@ void SatelliteTxView::apply_preset(uint32_t index) {
     modulation_setting = p.modulation;
     rate_setting = p.rate;
     bitrate_setting = p.rate * bits();
-    if (modulation_table[p.modulation].subcarrier)
-        subcarrier_setting = p.shape;
-    else
-        shape_setting = p.shape;
+    shape_setting = p.shape;
     if (p.deviation) deviation_setting = p.deviation;
     framing_setting = (uint32_t)p.framing;
     coding_setting = (uint32_t)p.coding;
@@ -327,11 +319,10 @@ void SatelliteTxView::apply_preset(uint32_t index) {
 bool SatelliteTxView::matches_preset(uint32_t index) const {
     if (index >= preset_count) return false;
     const Preset& p = presets[index];
-    const ModEntry& m = modulation_table[p.modulation];
     if (modulation_setting != p.modulation || rate_setting != p.rate || framing_setting != (uint32_t)p.framing ||
         coding_setting != (uint32_t)p.coding || line_setting != (uint32_t)p.line)
         return false;
-    if (m.subcarrier ? subcarrier_setting != p.shape : shape() != (Shape)p.shape) return false;
+    if (shape() != (Shape)p.shape) return false;
     return !p.deviation || deviation_setting == p.deviation;
 }
 
@@ -361,8 +352,8 @@ void SatelliteTxView::rebuild() {
     const ModEntry& m = modulation();
     const Mod mod = m.mod;
     const uint32_t probe_deviation = (mod == Mod::AFSK) ? 3000 : 1000;
-    auto ok = [&](uint32_t rate, Shape s, uint8_t f, uint8_t sub) {
-        return satcore::check_link({mod, s, rate, probe_deviation, f, sub}) == LinkError::None;
+    auto ok = [&](uint32_t rate, Shape s, uint8_t f) {
+        return satcore::check_link({mod, s, rate, probe_deviation, f}) == LinkError::None;
     };
     OptionsField::options_t list;
 
@@ -370,38 +361,28 @@ void SatelliteTxView::rebuild() {
     // a modulation change
     // a function of the shape too: RRC and Gauss cap the rate (M4 time)
     const uint32_t bps = bits();
-    const uint8_t sub = m.subcarrier ? subcarrier_ratios[0] : 0;
     Shape probe = shape();
-    if (!ok(data_rates[0], probe, m.flags, sub)) probe = Shape::Plain;
+    if (!ok(data_rates[0], probe, m.flags)) probe = Shape::Plain;
     if (mod == Mod::CW) {
         for (uint32_t r : cw_rates) add(list, to_string_dec_uint(r), r);
     } else {
         for (uint32_t r : data_rates)
-            if (ok(r, probe, m.flags, sub)) add(list, to_string_dec_uint(r * bps), r * bps);
+            if (ok(r, probe, m.flags)) add(list, to_string_dec_uint(r * bps), r * bps);
     }
     const uint32_t old_rate = rate_setting;
     bitrate_setting = set_list(options_rate, std::move(list), bitrate_setting, true);
     rate_setting = bitrate_setting / bps;
     list.clear();
 
-    // Shaping, or the subcarrier for PCM/PSK/PM
-    if (m.subcarrier) {
-        text_shape_label.set("Sub");
-        for (uint8_t ratio : subcarrier_ratios)
-            if (ok(rate_setting, Shape::Plain, m.flags, ratio)) add(list, "x" + to_string_dec_uint(ratio), ratio);
-        subcarrier_setting = set_list(options_shape, std::move(list), subcarrier_setting);
-    } else {
-        text_shape_label.set("Shape");
-        // FSK: the first two, AFSK the first one, PM and CW Half-cos only,
-        // the rest Half-cos and RRC
-        uint8_t first = 2, last = 4;
-        if (is_fsk(mod)) first = 0, last = 2;
-        if (mod == Mod::AFSK) first = 0, last = 1;
-        if (mod == Mod::PM || mod == Mod::CW) last = 3;
-        for (uint8_t i = first; i < last; i++)
-            if (ok(rate_setting, shape_values[i], m.flags, 0)) add(list, shape_names[i], (int32_t)shape_values[i]);
-        shape_setting = set_list(options_shape, std::move(list), shape_setting);
-    }
+    // Shaping. FSK: the first two, AFSK the first one, PM and CW Half-cos
+    // only, the rest Half-cos and RRC
+    uint8_t first = 2, last = 4;
+    if (is_fsk(mod)) first = 0, last = 2;
+    if (mod == Mod::AFSK) first = 0, last = 1;
+    if (mod == Mod::PM || mod == Mod::CW) last = 3;
+    for (uint8_t i = first; i < last; i++)
+        if (ok(rate_setting, shape_values[i], m.flags)) add(list, shape_names[i], (int32_t)shape_values[i]);
+    shape_setting = set_list(options_shape, std::move(list), shape_setting);
     list.clear();
 
     // Framing
@@ -415,7 +396,7 @@ void SatelliteTxView::rebuild() {
     // Coding
     const uint8_t base = m.flags;
     auto add_coding = [&](Coding c) {
-        if (!has_conv(c) || ok(rate_setting, shape(), base | flag::conv, subcarrier()))
+        if (!has_conv(c) || ok(rate_setting, shape(), base | flag::conv))
             add(list, coding_names[(int)c], (int32_t)c);
     };
     switch (framing) {
@@ -452,8 +433,8 @@ void SatelliteTxView::rebuild() {
     const bool line_coded = framing == Framing::Ax25 || framing == Framing::Morse || framing == Framing::Carrier;
     if (one_bit && !line_coded) {
         const uint8_t coded = base | (has_conv((Coding)coding_setting) ? flag::conv : 0);
-        if (ok(rate_setting, shape(), coded | flag::diff, subcarrier())) line_mask |= 2;
-        if (ok(rate_setting, shape(), coded | flag::manchester, subcarrier())) line_mask |= 4;
+        if (ok(rate_setting, shape(), coded | flag::diff)) line_mask |= 2;
+        if (ok(rate_setting, shape(), coded | flag::manchester)) line_mask |= 4;
     }
     if (!(line_mask & (1u << line_setting))) line_setting = 0;
 
@@ -568,7 +549,7 @@ std::string SatelliteTxView::payload_label() const {
 std::string SatelliteTxView::summary_label() const {
     const satcore::Link l = link();
     const uint32_t bw = satcore::occupied_bw_hz(l);
-    std::string label = fmt("% Bd %ms bw ", l.rate * ((l.flags & flag::manchester) ? 2 : 1),
+    std::string label = fmt(continuous() ? "% Bd CONT bw " : "% Bd %ms bw ", l.rate * ((l.flags & flag::manchester) ? 2 : 1),
                             satcore::airtime_ms(l, stream_bits, repeat()));
     label += bw >= 10000 ? fmt("%k", bw / 1000) : fmt("%", bw);
     if (repeat() > 1) label += fmt(" x%", repeat());
@@ -603,12 +584,15 @@ void SatelliteTxView::update_payload_note() {
     text_payload_note.set(note);
 }
 
-// The gain range follows the region: lower ERP limit, lower cap.
+// The gain range follows the region: lower ERP limit, lower cap. So does
+// Repeat: 0 (continuous) only in CUSTOM.
 void SatelliteTxView::update_gain_range() {
     const uint8_t cap = guard::tx_gain_cap_db(region_index());
     if (gain_setting > cap) gain_setting = cap;
     field_gain.set_range(0, cap);
     field_gain.set_value(gain_setting, false);
+    field_repeat.set_range(!lab_region(), 20);  // clamps a 0 up to 1
+    repeat_setting = field_repeat.value();
 }
 
 void SatelliteTxView::update_hint() {
@@ -672,9 +656,12 @@ void SatelliteTxView::refresh(bool keep_status) {
 }
 
 // The span the carrier walks during the burst, with the signal around it.
+// A pass stays within +-peak: checked as a walk from -peak to +peak.
 guard::Sweep SatelliteTxView::sweep(rf::Frequency frequency, const satcore::Link& l) const {
-    return guard::sweep(frequency, satcore::occupied_bw_hz(l), l.doppler ? (int32_t)doppler_setting : 0, l.doppler ? (int32_t)drift_setting : 0,
-                        satcore::airtime_ms(l, stream_bits, repeat()));
+    const int32_t offset = l.doppler ? (int32_t)doppler_setting : 0;
+    const bool pass = continuous();
+    return guard::sweep(frequency, satcore::occupied_bw_hz(l), pass ? -offset : offset, pass ? 2 * offset : (l.doppler ? (int32_t)drift_setting : 0),
+                        pass ? 1000 : satcore::airtime_ms(l, stream_bits, repeat()));
 }
 
 void SatelliteTxView::show_verdict(guard::Verdict verdict) {
@@ -702,10 +689,12 @@ void SatelliteTxView::start_tx() {
 
     const uint8_t region = region_index();
     const rf::Frequency frequency = field_frequency.value();
-    const uint32_t airtime = satcore::airtime_ms(l, stream_bits, repeat());
+    const bool cont = continuous();
+    // continuous: charged and timed as the whole 15 minutes
+    const uint32_t airtime = cont ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat());
 
     const guard::Sweep sw = sweep(frequency, l);
-    const guard::Verdict verdict = guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime);
+    const guard::Verdict verdict = guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont);
     if (verdict != guard::Verdict::Allowed) {
         show_verdict(verdict);
         return;
@@ -736,10 +725,13 @@ void SatelliteTxView::start_tx() {
     transmitter_model.enable();
 
     const uint32_t total_bits = stream_bits * repeat();
-    const uint32_t notice = total_bits / 64 + 1;
-    tx_progress.set_max(total_bits / notice);
+    // continuous: no bit notices, the bar shows the time against the cap
+    const uint32_t notice = cont ? 0 : total_bits / 64 + 1;
+    tx_progress.set_max(cont ? ::satellite_tx::max_continuous_s : total_bits / notice);
     tx_progress.set_value(0);
     tx_active = true;
+    tx_continuous = cont;
+    tx_answered = false;
     tx_start_ms = now;
     tx_airtime_ms = airtime;
     tx_gain_db = transmitter_model.tx_gain();
@@ -753,15 +745,16 @@ void SatelliteTxView::start_tx() {
     const uint8_t mode = e == 0 ? 0 : (e < 3 ? e : (uint8_t)::satellite_tx::ErrorMode::Ber);
     baseband::set_satellite_tx_config(SatelliteTxConfigureMessage{
         l.rate, l.deviation, (uint8_t)l.mod, (uint8_t)l.shape, l.flags,
-        l.subcarrier, (uint32_t)stream_bits, notice, (uint16_t)repeat(), mode, error_bits,
+        0, (uint32_t)stream_bits, notice, (uint16_t)repeat(), mode, error_bits,
         e >= 3 ? ber_thresholds[e - 3] : 0, now * 2654435761u + frame_count,
         framed() ? satcore::protected_bits((Framing)framing_setting, frame_params()) : 0, l.doppler ? (int32_t)doppler_setting : 0,
-        (int16_t)(l.doppler ? (int32_t)drift_setting : 0)});
+        (int16_t)(l.doppler && !cont ? (int32_t)drift_setting : 0), (uint8_t)cont, (uint16_t)(l.doppler && cont ? pass_setting : 0)});
 }
 
 void SatelliteTxView::stop_tx() {
     transmitter_model.disable();
     baseband::set_satellite_tx_config(SatelliteTxConfigureMessage{0, 0, 0, 0, 0, 0, 0, 0});
+    account_.end(chTimeNow());  // a STOP gives back the time not sent
     tx_active = false;
     button_tx.set_text("TX");
     frame_count++;
@@ -769,6 +762,7 @@ void SatelliteTxView::stop_tx() {
 
 void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool done) {
     if (!tx_active) return;
+    tx_answered = true;
     if (!done) {
         tx_progress.set_value(progress_value);
         return;
@@ -776,7 +770,9 @@ void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool d
     stop_tx();
     refresh(true);  // settings changed during the TX, and the next frame count
     // with errors on, the baseband reports the bits it flipped
-    if (error_setting)
+    if (tx_continuous)
+        status("TX stopped: 15 min cap");
+    else if (error_setting)
         text_status.set(fmt("TX done, % bits flipped", progress_value));
     else
         text_status.set(fmt("TX done, % ms, % dB", tx_airtime_ms, tx_gain_db));
@@ -785,10 +781,14 @@ void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool d
 // The baseband's "done" can be lost in a full queue. Never stay keyed up
 // much past the airtime the burst was allowed.
 void SatelliteTxView::check_tx_timeout() {
-    if (!tx_active || !guard::tx_overdue(chTimeNow(), tx_start_ms, tx_airtime_ms)) return;
+    if (!tx_active) return;
+    const uint32_t now = chTimeNow();
+    if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);  // seconds against the cap
+    const bool refused = guard::tx_unanswered(now, tx_start_ms, tx_answered);
+    if (!refused && !guard::tx_overdue(now, tx_start_ms, tx_airtime_ms)) return;
     stop_tx();
     refresh(true);
-    status("TX stopped: baseband silent");
+    status(refused ? "TX stopped: baseband refused" : "TX stopped: baseband silent");
 }
 
 // Saved between runs, under these keys. Red Data frame settings are not
@@ -804,7 +804,6 @@ SettingBindings SatelliteTxView::bindings() {
         {"rate", &SatelliteTxView::rate_setting},  // symbol rate, what files before "bitrate" have
         {"bitrate", &SatelliteTxView::bitrate_setting},
         {"shape", &SatelliteTxView::shape_setting},
-        {"subcarrier", &SatelliteTxView::subcarrier_setting},
         {"deviation", &SatelliteTxView::deviation_setting},
         {"framing", &SatelliteTxView::framing_setting},
         {"coding", &SatelliteTxView::coding_setting},
@@ -824,6 +823,7 @@ SettingBindings SatelliteTxView::bindings() {
         {"start_counter", &SatelliteTxView::counter_setting},
         {"doppler_offset", &SatelliteTxView::doppler_setting},
         {"doppler_drift", &SatelliteTxView::drift_setting},
+        {"doppler_pass", &SatelliteTxView::pass_setting},
     };
     struct Text {
         const char* key;
@@ -860,6 +860,7 @@ void SatelliteTxView::paint(Painter& painter) {
         {0, 20, "Preset"},
         {0, 40, "Mod"},
         {0, 60, "Bitrate"},
+        {15, 60, "Shape"},
         {0, 80, "Frame"},
         {16, 80, "Code"},
         {0, 120, "Frequency"},
@@ -886,7 +887,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
                   &field_deviation,
                   &text_deviation_unit,
                   &options_rate,
-                  &text_shape_label,
                   &options_shape,
                   &options_framing,
                   &options_coding,
@@ -972,13 +972,15 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     field_frequency.set_step(25000);
     field_frequency.set_value(frequency_setting);
 
+    // continuous is never saved, see the destructor; before
+    // update_gain_range(), which reads Repeat back from the field
+    if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
+    field_repeat.set_value(repeat_setting, false);
     update_gain_range();
     field_gain.on_change = [this](int32_t v) {
         gain_setting = v;
     };
 
-    if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
-    field_repeat.set_value(repeat_setting, false);
     field_repeat.on_change = [this](int32_t v) {
         repeat_setting = v;
         refresh();
@@ -1023,14 +1025,7 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     };
     bind(options_framing, framing_setting);
     bind(options_coding, coding_setting);
-    options_shape.on_change = [this](size_t, OptionsField::value_t v) {
-        if (updating) return;
-        if (modulation().subcarrier)
-            subcarrier_setting = v;
-        else
-            shape_setting = v;
-        changed();
-    };
+    bind(options_shape, shape_setting);
     button_frame.on_select = [this](Button&) {
         if (tx_active || modulation().mod == Mod::CW) return;
         return_focus = &button_frame;
@@ -1101,6 +1096,7 @@ SatelliteTxView::~SatelliteTxView() {
     // not kept: the next start sends a valid frame.
     if (profile_setting < satcore::profile_count && !(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);
     if (row_level(Row::Sync) == corrupted) sync_setting.clear();  // red, even when typed by hand
+    if (!repeat_setting) repeat_setting = 1;                      // continuous: never by surprise
     transmitter_model.disable();
     transmitter_model.set_rf_amp(false);  // don't leave it on for the next app
     baseband::shutdown();
@@ -1214,8 +1210,11 @@ uint8_t SatelliteTxView::frame_rows(Row* rows) const {
                 on = data && (error_setting == 1 || error_setting == 2);
                 break;
             case Row::Doppler:
-            case Row::Drift:
                 on = can_doppler();
+                break;
+            case Row::Drift:
+            case Row::Pass:
+                on = can_doppler() && continuous() == (r == Row::Pass);
                 break;
             case Row::Sync:
                 on = framed() && f != Framing::Ax25;
@@ -1278,6 +1277,8 @@ std::string SatelliteTxView::row_value(Row row) const {
             return doppler_setting || drift_setting ? signed_text((int32_t)doppler_setting, true) : "off";
         case Row::Drift:
             return signed_text((int32_t)drift_setting, false);
+        case Row::Pass:
+            return fmt("% s", pass_setting);
         default:
             return line_names[line_setting];
     }
@@ -1427,6 +1428,7 @@ void SatelliteTxView::check_frame_settings() {
     // in range and on the step, or off
     if (limit((int32_t)doppler_setting, ::satellite_tx::max_doppler_offset_hz, 100) != (int32_t)doppler_setting) doppler_setting = 0;
     if (limit((int32_t)drift_setting, ::satellite_tx::max_doppler_drift_hz_s, 10) != (int32_t)drift_setting) drift_setting = 0;
+    if (pass_setting < ::satellite_tx::min_pass_s || pass_setting > ::satellite_tx::max_pass_s || pass_setting % 10) pass_setting = 600;
     char call[7];
     uint8_t ssid;
     dst_setting = clean_callsign(dst_setting, call, ssid);
@@ -1518,6 +1520,9 @@ void SatelliteTxView::row_step(Row row, int delta) {
             break;
         case Row::Drift:
             drift_setting = limit((int32_t)drift_setting + delta * 10, ::satellite_tx::max_doppler_drift_hz_s, 10);
+            break;
+        case Row::Pass:
+            pass_setting = step_in(pass_setting, delta * 10, ::satellite_tx::min_pass_s, ::satellite_tx::max_pass_s);
             break;
         default:
             return;  // callsigns: text only

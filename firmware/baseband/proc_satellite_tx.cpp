@@ -10,6 +10,7 @@
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 #include "satellite_tx_gauss.hpp"
+#include "satellite_tx_pass.hpp"
 #include "satellite_tx_points.hpp"
 #include "satellite_tx_rrc.hpp"
 #include "sine_table_int8.hpp"
@@ -88,6 +89,13 @@ __attribute__((noinline)) int32_t rrc_fir(const int16_t* table, uint32_t p, cons
     return (h[5] * s[0] + h[4] * s[1] + h[3] * s[2] + h[2] * s[3] + h[1] * s[4] + h[0] * s[5]) >> 14;
 }
 
+// The stored half of the pass runs from the middle out; the first half is
+// the same curve mirrored: approaching (+) before receding (-). k = 0..64.
+inline int32_t pass_level(uint32_t k) {
+    const int32_t j = (int32_t)k - (int32_t)pass_segments;
+    return j < 0 ? pass_curve[-j] : -pass_curve[j];
+}
+
 inline int parity(uint32_t v) {
     v ^= v >> 4;
     v ^= v >> 2;
@@ -99,10 +107,13 @@ inline int parity(uint32_t v) {
 
 int SatelliteTxProcessor::source_bit() {
     if (bit_index >= stream_length_bits) {
-        if (repeats_left == 0) return -1;
         // Next pass. Coder, NRZ-M and PRBS state run on, so a PRBS or a
         // coded stream stays continuous across passes.
-        repeats_left--;
+        // continuous: the same frame again, until stop or the cap
+        if (!continuous) {
+            if (repeats_left == 0) return -1;
+            repeats_left--;
+        }
         bit_index = 0;
     }
     const uint32_t index = bit_index++;
@@ -238,7 +249,7 @@ cold __attribute__((noinline)) bool SatelliteTxProcessor::next_symbol() {
     return true;
 }
 
-// One copy of the queue code for the three places that report.
+// One copy of the queue code for the places that report.
 cold __attribute__((noinline)) bool SatelliteTxProcessor::push_progress() {
     return shared_memory.application_queue.push(txprogress_message);
 }
@@ -247,6 +258,7 @@ cold __attribute__((noinline)) bool SatelliteTxProcessor::push_progress() {
 __attribute__((noinline)) void SatelliteTxProcessor::finish() {
     active = false;
     doppler = false;
+    pass_rate = 0;
     txprogress_message.done = true;
     if (error_mode != ErrorMode::Off) txprogress_message.progress = error_flips;
     // The queue only try-locks. If "done" is lost the app would sit in TX,
@@ -382,33 +394,41 @@ size_t SatelliteTxProcessor::run_pm(const buffer_c8_t& buffer, size_t i) {
     return i;
 }
 
-// The subcarrier is locked to the symbol clock with a whole number of cycles
-// per symbol, so data changes fall on its zero crossings.
-size_t SatelliteTxProcessor::run_pm_subcarrier(const buffer_c8_t& buffer, size_t i) {
-    const uint32_t shift = doppler_step;
-    for (; i < buffer.count; i++) {
-        const int32_t d = cur.i * sine(symbol_clock * subcarrier_ratio);
-        phase += shift;
-        const uint32_t ph = phase + (uint32_t)(d * pm_step);
-        buffer.p[i] = {cosine(ph), sine(ph)};
-        ADVANCE_OR_STOP();
-    }
-    return i;
-}
-
 #undef ADVANCE_OR_STOP
+
+// One frequency step for the whole buffer, the one in its middle: with a
+// drift the phase still adds up to the exact sweep at every buffer edge.
+// The phase itself never jumps, only its step changes.
+cold void SatelliteTxProcessor::doppler_buffer(size_t count) {
+    const int32_t half = (int32_t)(count / 2);  // buffers have an even length
+    if (pass_rate) {
+        // where the middle of this buffer is in the pass; after the end the
+        // offset stays where the pass left it
+        uint64_t at = (uint64_t)(samples_sent + half) * pass_rate;
+        if (at >> 52) at = (1ull << 52) - 1;
+        const uint32_t k = (uint32_t)(at >> 46);  // segment, 0..63
+        const int32_t frac = (int32_t)((at >> 30) & 0xFFFF);
+        const int32_t a = pass_level(k);
+        const int32_t level = a + (((pass_level(k + 1) - a) * frac) >> 16);
+        doppler_step = (uint32_t)(int32_t)(((int64_t)pass_peak * level) >> 15);
+    } else if (doppler) {
+        const int64_t step = (int64_t)doppler_rate * half;
+        doppler_freq += step;
+        doppler_step = (uint32_t)(doppler_freq >> 24);
+        doppler_freq += step;
+    }
+}
 
 cold void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
     size_t i = 0;
     if (done_pending) done_pending = !push_progress();
-    // One step for the whole buffer, the one in its middle: the phase still
-    // adds up to the exact sweep at every buffer edge.
-    const bool turn = doppler;
-    if (turn) {
-        const int64_t half = (int64_t)doppler_rate * (int32_t)(buffer.count / 2);  // buffers have an even length
-        doppler_freq += half;
-        doppler_step = (uint32_t)(doppler_freq >> 24);
-        doppler_freq += half;
+    if (continuous && active) {
+        // the cap holds even if the app never says stop
+        if (samples_sent >= max_continuous_s * SATELLITE_TX_SAMPLERATE) finish();
+        doppler_buffer(buffer.count);
+        samples_sent += buffer.count;
+    } else {
+        doppler_buffer(buffer.count);
     }
     while (active && i < buffer.count) {
         switch (path) {
@@ -433,9 +453,6 @@ cold void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
             case Path::Pm:
                 i = run_pm(buffer, i);
                 break;
-            case Path::PmSubcarrier:
-                i = run_pm_subcarrier(buffer, i);
-                break;
         }
     }
     for (; i < buffer.count; i++) buffer.p[i] = {0, 0};
@@ -443,7 +460,8 @@ cold void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
 
 // The app checks all of this too; this is the last line before the radio.
 cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& message) const {
-    if (message.stream_length_bits == 0 || message.mod >= (uint8_t)Mod::COUNT ||
+    const bool cont = message.mode == (uint8_t)TxMode::Continuous;
+    if (message.stream_length_bits == 0 || message.mod >= (uint8_t)Mod::COUNT || message.mode > (uint8_t)TxMode::Continuous ||
         message.shape >= (uint8_t)Shape::COUNT || message.error_mode >= (uint8_t)ErrorMode::COUNT ||
         message.error_count > max_error_count || message.doppler_offset_hz < -max_doppler_offset_hz ||
         message.doppler_offset_hz > max_doppler_offset_hz || message.doppler_drift_hz_s < -max_doppler_drift_hz_s ||
@@ -474,12 +492,16 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
     const uint64_t source = (uint64_t)stream * (message.repeat ? message.repeat : 1);
     const uint64_t bits = ((flags & flag::conv) ? 2 * (source + conv_tail_bits) : source) +
                           (rrc_shape ? rrc_tail_symbols * bps : 0);
-    if (bits > (uint64_t)max_airtime_s * message.symbol_rate * bps) return false;
+    if (!cont && bits > (uint64_t)max_airtime_s * message.symbol_rate * bps) return false;
+    // continuous: offset alone, or the pass; a straight drift for 15 min
+    // would walk far off
+    if (cont && message.doppler_drift_hz_s != 0) return false;
+    if (message.pass_s && (!cont || (uint16_t)(message.pass_s - min_pass_s) > max_pass_s - min_pass_s)) return false;
 
     if (manchester_on && !one_bit) return false;
     if ((flags & flag::diff) && !one_bit && m != Mod::QPSK) return false;
-    if (message.subcarrier_ratio != 0 && m != Mod::PM) return false;
-    // Doppler only where the loop keeps a phase (and CW, which is slow)
+    if (message.subcarrier_ratio != 0) return false;  // PCM/PSK/PM was removed for space
+    // Doppler only where the loop keeps a phase
     const bool turned = (message.doppler_offset_hz | message.doppler_drift_hz_s) != 0;
     if (turned && !((doppler_mods >> message.mod) & 1)) return false;
     // the symbol fetch on top of the RRC and Gauss loops must fit the M4
@@ -498,9 +520,7 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
         case Mod::PM:
             if (shape != Shape::Plain || rate < min_data_rate || rate > max_linear_rate) return false;
             if (message.deviation < min_pm_index || message.deviation > max_pm_index) return false;
-            if (message.subcarrier_ratio == 0) return true;
-            return !manchester_on && message.subcarrier_ratio <= max_subcarrier_ratio &&
-                   message.subcarrier_ratio * rate <= max_subcarrier_hz;
+            return true;
         default:
             return !gauss_shape && rate >= min_data_rate && rate <= max_linear_rate && (!rrc_shape || fetch <= rrc_fetch_cycles_s);
     }
@@ -509,6 +529,8 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
 cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& message) {
     active = false;  // a refused or zero-length message stops the transmission
     doppler = false;
+    pass_rate = 0;
+    continuous = false;
     doppler_step = 0;
     done_pending = false;
     if (!accept(message)) return;
@@ -519,7 +541,6 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
 
     bits_per_symbol = 1;
     offset_q = false;
-    subcarrier_ratio = 0;
     switch (mod) {
         case Mod::FSK:
             points = fsk2_points;
@@ -535,8 +556,7 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
             break;
         case Mod::PM:
             points = bpsk_points;
-            subcarrier_ratio = message.subcarrier_ratio;
-            path = subcarrier_ratio ? Path::PmSubcarrier : Path::Pm;
+            path = Path::Pm;
             break;
         default:
             switch (mod) {
@@ -617,8 +637,8 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
     symbol_clock = 0;
 
     deviation_step = (int32_t)fraction32(message.deviation, SATELLITE_TX_SAMPLERATE);
-    // PM: radians = index * d, d = +-120 on the carrier, +-120 x 127 on a subcarrier
-    pm_step = (int32_t)fraction32(message.deviation, subcarrier_ratio ? 95755744u : 753982u);
+    // PM: radians = index * d, d = +-120
+    pm_step = (int32_t)fraction32(message.deviation, 753982u);
     phase = 0;
     audio_phase = 0;
     mark_step = (uint32_t)((1200ULL << 32) / SATELLITE_TX_SAMPLERATE);
@@ -633,6 +653,11 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
     const int32_t start = (int32_t)fraction32(offset < 0 ? offset + SATELLITE_TX_SAMPLERATE : offset, SATELLITE_TX_SAMPLERATE);
     doppler_freq = (int64_t)start * (1 << 24);  // x 2^24, not << on a negative
     doppler = (offset | message.doppler_drift_hz_s) != 0;
+    // 2^52 / samples in the pass, by the same long division
+    pass_rate = message.pass_s ? fraction32(1u << 20, message.pass_s * SATELLITE_TX_SAMPLERATE) : 0;
+    pass_peak = start;
+    continuous = message.mode == (uint8_t)TxMode::Continuous;
+    samples_sent = 0;
 
     for (uint32_t k = 0; k < history_size; k++) hist_i[k] = hist_q[k] = 0;
     sub_sample = 0;
@@ -649,6 +674,9 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
     q_switched = true;
 
     active = true;
+    // A TXProgress of 0 from the first buffer tells the app the setup was
+    // taken; without it the app stops the radio after a second.
+    done_pending = true;
 }
 
 void SatelliteTxProcessor::on_message(const Message* const message) {

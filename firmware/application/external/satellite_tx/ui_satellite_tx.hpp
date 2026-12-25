@@ -41,15 +41,14 @@ enum class LineCode : uint8_t {
 struct ModEntry {
     char name[11];  // = width of the field
     Mod mod;
-    uint8_t flags;    // DQPSK
-    bool subcarrier;  // PCM/PSK/PM
+    uint8_t flags;  // DQPSK
 };
 
 struct Preset {
     char name[23];       // = width of the field
     uint8_t modulation;  // index into modulation_table
     uint16_t rate;       // symbol rate
-    uint8_t shape;       // Shape, or the subcarrier ratio for PCM/PSK/PM
+    uint8_t shape;       // Shape
     uint16_t deviation;
     Framing framing;
     Coding coding;
@@ -76,6 +75,7 @@ enum class Row : uint8_t {
     Line,
     Doppler,  // channel rows from here: Doppler offset and drift
     Drift,
+    Pass,  // continuous TX: the pass length instead of the drift
     COUNT
 };
 
@@ -151,14 +151,13 @@ class SatelliteTxView : public View {
 
     static constexpr uint8_t modulation_count = 13;
     static const ModEntry modulation_table[modulation_count];
-    static constexpr uint8_t preset_count = 14;
+    static constexpr uint8_t preset_count = 10;
     static const Preset presets[preset_count];
     static constexpr uint32_t manual_profile = 255;
     static constexpr uint32_t standard_value = 255;  // Data frame setting: the framing's own
 
     const ModEntry& modulation() const;
     Shape shape() const;
-    uint8_t subcarrier() const;
     uint8_t flags() const;
     uint8_t bits() const;  // per symbol
     satcore::Link link() const;
@@ -168,6 +167,7 @@ class SatelliteTxView : public View {
     bool uses_payload() const;
     bool sends_file() const;  // file payload selected and the framing uses it
     uint32_t repeat() const;
+    bool continuous() const;        // Repeat 0, CUSTOM only
     size_t payload_length() const;  // bytes of the payload in the frame
 
     void apply_preset(uint32_t index);
@@ -222,14 +222,13 @@ class SatelliteTxView : public View {
     uint32_t rate_setting{9600};     // symbol rate
     uint32_t bitrate_setting{0};     // = rate x bits per symbol; 0 in files from before it
     uint32_t shape_setting{(uint32_t)Shape::RRC035};
-    uint32_t subcarrier_setting{8};
     uint32_t deviation_setting{2400};
     uint32_t framing_setting{(uint32_t)Framing::CcsdsTm};
     uint32_t coding_setting{(uint32_t)Coding::Rs};
     uint32_t scrambler_setting{1};  // 0 none, 1 the framing's own, 2 CCSDS, 3 G3RUH
     uint32_t line_setting{(uint32_t)LineCode::NrzL};
     uint32_t gain_setting{0};
-    uint32_t repeat_setting{1};
+    uint32_t repeat_setting{1};  // 0 = continuous, never saved
     rf::Frequency frequency_setting{default_frequency};
     std::string payload{"hello from HackRF"};
     uint32_t payload_source{0};  // 0 = text, 1 = file
@@ -249,6 +248,7 @@ class SatelliteTxView : public View {
     std::string src_setting{"N0CALL-0"};
     uint32_t doppler_setting{0};  // Hz, signed; 0 and 0 = off
     uint32_t drift_setting{0};    // Hz/s, signed
+    uint32_t pass_setting{600};   // s, continuous TX
     // Red settings: never saved, so a restart always gives a valid frame.
     uint8_t error_setting{0};  // Errors row choice
     uint8_t error_bits{4};
@@ -270,6 +270,8 @@ class SatelliteTxView : public View {
     uint8_t frame_count{0};     // frame counters, one step per TX
     uint32_t frame_framing{0};  // framing the Data frame fields belong to
     uint8_t line_mask{1};       // line codes the link allows, bit = LineCode
+    bool tx_continuous{false};
+    bool tx_answered{false};  // the baseband took the setup
     bool tx_active{false};
     // what went out with the last TX, for the timeout and the "TX done" line
     uint32_t tx_start_ms{0};
@@ -296,8 +298,7 @@ class SatelliteTxView : public View {
     Text text_deviation_unit{{26 * 8, 40, 4 * 8, 16}};
 
     OptionsField options_rate{{8 * 8, 60}, 6, {}};  // bit/s
-    Text text_shape_label{{15 * 8, 60, 5 * 8, 16}};
-    OptionsField options_shape{{20 * 8, 60}, 10, {}};
+    OptionsField options_shape{{21 * 8, 60}, 9, {}};
 
     OptionsField options_framing{{6 * 8, 80}, 8, {}};
     OptionsField options_coding{{21 * 8, 80}, 9, {}};
