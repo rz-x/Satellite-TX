@@ -13,7 +13,6 @@
 
 #include <ch.h>
 #include <cstdlib>
-#include <tuple>
 
 using namespace portapack;
 
@@ -77,7 +76,7 @@ const char* const crc_names[] = {"None", "CRC-16 CCITT", "CRC-16 X.25", "CRC-32"
 const char* const scrambler_names[] = {"None", "CCSDS", "G3RUH"};
 const char* const row_labels[] = {"Profile", "Errors", "Error bits", "Preamble", "Pattern", "CRC", "Polarity",
                                   "Bit order", "Sync word", "SCID", "VCID", "Start count", "Dest", "Source",
-                                  "Scrambler", "Line code", "Doppler", "Drift", "Pass"};
+                                  "Scrambler", "Line code", "Mode", "Offset", "Drift", "Pass"};
 const char* const level_words[] = {"standard", "custom", "non-standard", "CORRUPTED"};
 const char* const outcome_words[] = {"expect: decode", "expect: edge", "expect: reject", "expect: reject (no FEC)"};
 static_assert(sizeof(row_labels) / sizeof(row_labels[0]) == (size_t)Row::COUNT, "a label per row");
@@ -107,10 +106,6 @@ bool uses_deviation(Mod m) {
 
 bool has_conv(Coding c) {
     return c == Coding::Conv || c == Coding::RsConv;
-}
-
-bool has_rs(Coding c) {
-    return c == Coding::Rs || c == Coding::RsConv;
 }
 
 bool is_prbs(Framing f) {
@@ -178,7 +173,8 @@ __attribute__((noinline)) std::string fmt(const char* pattern, uint32_t a, uint3
 
 const Style* level_style(uint8_t level) {
     const auto* theme = Theme::getInstance();
-    const Style* const styles[] = {theme->fg_light, theme->fg_cyan, theme->fg_yellow, theme->fg_red};
+    // fg_light is grey in Mayhem's theme; standard is plain white text
+    const Style* const styles[] = {theme->bg_darkest, theme->fg_cyan, theme->fg_yellow, theme->fg_red};
     return styles[level & 3];
 }
 
@@ -268,7 +264,8 @@ uint8_t SatelliteTxView::bits() const {
 satcore::Link SatelliteTxView::link() const {
     const Mod m = modulation().mod;
     return {m, shape(), rate_setting, uses_deviation(m) ? deviation_setting : 0, flags(),
-            can_doppler() && (doppler_setting || (drift_setting && !continuous()))};
+            can_doppler() && (doppler_mode == doppler_linear ? doppler_setting || drift_setting
+                                                             : doppler_mode == doppler_leo && continuous() && doppler_setting)};
 }
 
 uint8_t SatelliteTxView::region_index() const {
@@ -559,32 +556,6 @@ std::string SatelliteTxView::summary_label() const {
     return label;
 }
 
-void SatelliteTxView::update_payload_note() {
-    const Style* note_style = Theme::getInstance()->fg_light;
-    const Framing framing = (Framing)framing_setting;
-    const size_t have = sends_file() ? file_len : payload.size();
-    const size_t sent = payload_length();
-    const size_t cap = satcore::payload_capacity(framing, (Coding)coding_setting, frame_params());
-    std::string note;
-
-    if (!uses_payload()) {
-        note = framing == Framing::Carrier ? "Carrier: payload not used" : "PRBS: payload not used";
-    } else if (framing == Framing::Morse) {
-        note = payload_source == 1 ? "CW sends the text, not a file" : fmt("% characters in Morse", payload.size());
-    } else if (sends_file() && payload_file.empty()) {
-        note = fmt("Any file, sends first % B", file_payload_max);
-    } else if (sent < have || (sends_file() && file_size > file_len)) {
-        note = fmt("CUT: % of % B sent", sent, sends_file() ? file_size : have);
-        note_style = Theme::getInstance()->fg_yellow;
-    } else if (framing == Framing::CcsdsTm && has_rs((Coding)coding_setting)) {
-        note = fmt("% B + % B fill", sent, cap - sent);
-    } else {
-        note = fmt("% B sent, max %", sent, cap);
-    }
-    text_payload_note.set_style(note_style);
-    text_payload_note.set(note);
-}
-
 // The gain range follows the region: lower ERP limit, lower cap. So does
 // Repeat: 0 (continuous) only in CUSTOM.
 void SatelliteTxView::update_gain_range() {
@@ -597,16 +568,13 @@ void SatelliteTxView::update_gain_range() {
 }
 
 void SatelliteTxView::update_hint() {
-    if (check_amp.value())
-        text_hint.set("RF AMP ON: use attenuator");
-    else
-        text_hint.set("Satellite modulation lab tool");
-
+    text_hint.set(check_amp.value() ? "RF AMP ON: use attenuator" : "Satellite modulation lab tool");
     text_region_tag.set(lab_region() ? "unlimited" : "");
 }
 
 void SatelliteTxView::refresh(bool keep_status) {
     if (!ready || tx_active) return;
+    update_hint();
 
     const satcore::Link l = link();
     const rf::Frequency frequency = field_frequency.value();
@@ -632,9 +600,21 @@ void SatelliteTxView::refresh(bool keep_status) {
     // Morse and Carrier have nothing to change
     const bool frame_screen = framed() || is_prbs((Framing)framing_setting);
     button_frame.set_text(frame_screen ? "Frame: " + row_value(Row::Profile) : "Data frame: n/a");
-    button_frame.set_style(level_style(level));
+    // fg_medium is the button face colour: n/a text in fg_dark stays readable
+    const auto* theme = Theme::getInstance();
+    button_frame.set_style(frame_screen ? level_style(level) : theme->fg_dark);
+    const bool can = can_doppler();
+    button_doppler.set_focusable(can);
+    // yellow: a mode is set but nothing goes out (LEO without continuous TX,
+    // Linear with offset and drift 0)
+    button_doppler.set_style(!can ? theme->fg_dark : (l.doppler ? theme->fg_green : (doppler_mode ? theme->fg_yellow : theme->fg_red)));
+    // yellow when not all of it goes out: cut to the frame, or a file in CW.
+    // Morse has no frame capacity; its text always goes out whole.
+    const size_t have = sends_file() ? file_len : payload.size();
+    const bool cut = (Framing)framing_setting == Framing::Morse ? payload_source == 1
+                                                                : payload_length() < have || (sends_file() && file_size > file_len);
+    button_payload.set_style(level_style(cut && uses_payload() ? nonstandard : standard));
     button_payload.set_text(uses_payload() ? payload_label() : "-");
-    update_payload_note();
     if (keep_status) return;
 
     const LinkError error = satcore::check_link(l);
@@ -656,13 +636,21 @@ void SatelliteTxView::refresh(bool keep_status) {
         status("ready");
 }
 
-// The span the carrier walks during the burst, with the signal around it.
-// A pass stays within +-peak: checked as a walk from -peak to +peak.
+// The span the carrier walks during the TX, with the signal around it. A
+// pass stays within +-peak: checked as a walk from -peak to +peak. A drift
+// walks for the burst, or the whole 15 minutes of a continuous TX, and stops
+// at the range limit as the baseband does.
 guard::Sweep SatelliteTxView::sweep(rf::Frequency frequency, const satcore::Link& l) const {
-    const int32_t offset = l.doppler ? (int32_t)doppler_setting : 0;
-    const bool pass = continuous();
-    return guard::sweep(frequency, satcore::occupied_bw_hz(l), pass ? -offset : offset, pass ? 2 * offset : (l.doppler ? (int32_t)drift_setting : 0),
-                        pass ? 1000 : satcore::airtime_ms(l, stream_bits, repeat()));
+    int32_t from = l.doppler ? (int32_t)doppler_setting : 0;
+    int32_t to = from;
+    if (doppler_mode == doppler_leo) {
+        from = -to;
+    } else if (l.doppler) {
+        uint32_t ms = continuous() ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat());
+        if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;  // 2000 Hz/s x 900 s still fits 32 bits
+        to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);
+    }
+    return guard::sweep(frequency, satcore::occupied_bw_hz(l), from, to - from, 1000);
 }
 
 void SatelliteTxView::show_verdict(guard::Verdict verdict) {
@@ -749,7 +737,8 @@ void SatelliteTxView::start_tx() {
         0, (uint32_t)stream_bits, notice, (uint16_t)repeat(), mode, error_bits,
         e >= 3 ? ber_thresholds[e - 3] : 0, now * 2654435761u + frame_count,
         framed() ? satcore::protected_bits((Framing)framing_setting, frame_params()) : 0, l.doppler ? (int32_t)doppler_setting : 0,
-        (int16_t)(l.doppler && !cont ? (int32_t)drift_setting : 0), (uint8_t)cont, (uint16_t)(l.doppler && cont ? pass_setting : 0)});
+        (int16_t)(l.doppler && doppler_mode == doppler_linear ? (int32_t)drift_setting : 0), (uint8_t)cont,
+        (uint16_t)(l.doppler && doppler_mode == doppler_leo ? pass_setting : 0)});
 }
 
 void SatelliteTxView::stop_tx() {
@@ -827,6 +816,7 @@ SettingBindings SatelliteTxView::bindings() {
         {"scid", &SatelliteTxView::scid_setting},
         {"vcid", &SatelliteTxView::vcid_setting},
         {"start_counter", &SatelliteTxView::counter_setting},
+        {"doppler_mode", &SatelliteTxView::doppler_mode},
         {"doppler_offset", &SatelliteTxView::doppler_setting},
         {"doppler_drift", &SatelliteTxView::drift_setting},
         {"doppler_pass", &SatelliteTxView::pass_setting},
@@ -872,8 +862,8 @@ void SatelliteTxView::paint(Painter& painter) {
         {0, 120, "Frequency"},
         {0, 140, "Payload"},
         {20, 140, "Repeat"},
-        {0, 202, "Gain"},
-        {8, 202, "dB"},
+        {0, 182, "Gain"},
+        {8, 182, "dB"},
     };
     const auto* theme = Theme::getInstance();
     for (const Label& l : labels)
@@ -902,9 +892,9 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
                   &options_payload,
                   &field_repeat,
                   &button_payload,
-                  &text_payload_note,
                   &field_gain,
                   &check_amp,
+                  &button_doppler,
                   &text_summary,
                   &button_tx,
                   &tx_progress,
@@ -1000,7 +990,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         region_name = guard::regions[region_index()].name;
         update_gain_range();
         if (!lab_region()) check_amp.set_value(false);
-        update_hint();
         refresh();
         if (stopped) status("TX stopped: region changed");
     };
@@ -1032,10 +1021,16 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     bind(options_framing, framing_setting);
     bind(options_coding, coding_setting);
     bind(options_shape, shape_setting);
+    // OK or a tap; a tap reaches it even when n/a (not focusable)
+    button_doppler.on_select = [this](Button&) {
+        if (tx_active || !can_doppler()) return;
+        return_focus = &button_doppler;
+        nav_.push<DataFrameView>(*this, true);
+    };
     button_frame.on_select = [this](Button&) {
         if (tx_active || modulation().mod == Mod::CW) return;
         return_focus = &button_frame;
-        nav_.push<DataFrameView>(*this);
+        nav_.push<DataFrameView>(*this, false);
     };
     field_deviation.on_change = [this](int32_t v) {
         if (updating) return;
@@ -1084,7 +1079,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     };
 
     ready = true;
-    update_hint();
     rebuild();
     // a file edited by hand, or values that did not survive the checks
     if (!matches_preset(preset_setting)) {
@@ -1108,14 +1102,16 @@ void SatelliteTxView::clean_for_file() {
 // The file as leaving the app now would write it, so pulling the cable
 // loses nothing. The live settings, red ones included, stay as they are.
 void SatelliteTxView::save_now() {
-    // everything clean_for_file() can change
-    const auto live = std::make_tuple(profile_setting, preamble_setting, pattern_setting, crc_setting, bit_order_setting, polarity_setting,
-                                      scrambler_setting, doppler_setting, drift_setting, repeat_setting, error_setting, error_bits,
-                                      wrong_crc, sync_setting);
+    const uint32_t profile = profile_setting;
+    const uint32_t repeat = repeat_setting;
+    std::string sync = sync_setting;
     clean_for_file();
     settings_.save();
-    std::tie(profile_setting, preamble_setting, pattern_setting, crc_setting, bit_order_setting, polarity_setting, scrambler_setting,
-             doppler_setting, drift_setting, repeat_setting, error_setting, error_bits, wrong_crc, sync_setting) = live;
+    // A red profile is the standard frame plus its own changes (any edit
+    // makes it Manual), so applying it again brings every row back.
+    if (profile_setting != profile) apply_profile(profile);
+    repeat_setting = repeat;
+    sync_setting.swap(sync);
 }
 
 SatelliteTxView::~SatelliteTxView() {
@@ -1213,13 +1209,14 @@ satcore::FrameParams SatelliteTxView::frame_params() const {
     return fp;
 }
 
-uint8_t SatelliteTxView::frame_rows(Row* rows) const {
+uint8_t SatelliteTxView::frame_rows(Row* rows, bool doppler) const {
     const Framing f = (Framing)framing_setting;
     const bool ccsds = f == Framing::CcsdsTm;
     const bool data = framed() || is_prbs(f);  // Morse and Carrier have no rows
     uint8_t n = 0;
     for (uint8_t i = 0; i < (uint8_t)Row::COUNT; i++) {
         const Row r = (Row)i;
+        if ((r >= Row::Mode) != doppler) continue;
         bool on;
         switch (r) {
             case Row::Profile:
@@ -1232,12 +1229,17 @@ uint8_t SatelliteTxView::frame_rows(Row* rows) const {
             case Row::ErrorBits:
                 on = data && (error_setting == 1 || error_setting == 2);
                 break;
+            case Row::Mode:
+                on = true;
+                break;
             case Row::Doppler:
-                on = can_doppler();
+                on = doppler_mode != doppler_off;
                 break;
             case Row::Drift:
+                on = doppler_mode == doppler_linear;
+                break;
             case Row::Pass:
-                on = can_doppler() && continuous() == (r == Row::Pass);
+                on = doppler_mode == doppler_leo;
                 break;
             case Row::Sync:
                 on = framed() && f != Framing::Ax25;
@@ -1296,8 +1298,12 @@ std::string SatelliteTxView::row_value(Row row) const {
             return src_setting;
         case Row::Scrambler:
             return scrambler_names[(int)fp.scrambler];
+        case Row::Mode:
+            // what LEO is missing: Repeat 0, which only CUSTOM offers
+            if (doppler_mode == doppler_leo) return continuous() ? "LEO pass" : (lab_region() ? "LEO: Repeat 0" : "LEO: CUSTOM only");
+            return doppler_mode == doppler_linear ? "Linear" : "Off";
         case Row::Doppler:
-            return doppler_setting || drift_setting ? signed_text((int32_t)doppler_setting, true) : "off";
+            return signed_text((int32_t)doppler_setting, true);
         case Row::Drift:
             return signed_text((int32_t)drift_setting, false);
         case Row::Pass:
@@ -1343,8 +1349,10 @@ Level SatelliteTxView::row_level(Row row) const {
             return src_setting == "N0CALL-0" ? standard : custom;
         case Row::Scrambler:
             return fp.scrambler == sf.scrambler ? standard : nonstandard;
+        case Row::Mode:
+            return doppler_mode ? nonstandard : standard;  // the receiver has to track it
         case Row::Doppler:
-            return doppler_setting ? nonstandard : standard;  // the receiver has to track it
+            return doppler_setting ? nonstandard : standard;
         case Row::Drift:
             return drift_setting ? nonstandard : standard;
         default:
@@ -1390,7 +1398,6 @@ void SatelliteTxView::frame_defaults(bool keep_identity) {
     error_setting = 0;
     error_bits = 4;
     wrong_crc = false;
-    doppler_setting = drift_setting = 0;
 }
 
 // A profile is the standard frame plus damage: who sends it (callsigns,
@@ -1408,11 +1415,6 @@ void SatelliteTxView::apply_profile(uint32_t index) {
         const satcore::FrameParams sf = satcore::standard_frame((Framing)framing_setting, rate_setting);
         if (sf.sync_bits) sync_setting = hex(~sf.sync, sf.sync_bits / 4);
     }
-    if (p.changes & satcore::profile_doppler) {
-        // a LEO pass at 437 MHz, a few minutes before the closest point
-        doppler_setting = 10000;
-        drift_setting = (uint32_t)-120;
-    }
 }
 
 // Profiles that would change nothing here are skipped.
@@ -1421,7 +1423,7 @@ bool SatelliteTxView::profile_applies(uint32_t index) const {
     const satcore::FrameParams sf = satcore::standard_frame((Framing)framing_setting, rate_setting);
     return !((changes & satcore::profile_wrong_sync) && !sf.sync_bits) &&
            !((changes & satcore::profile_wrong_crc) && sf.crc == satcore::Crc::None) &&
-           !((changes & satcore::profile_invert) && !can_invert()) && !((changes & satcore::profile_doppler) && !can_doppler());
+           !((changes & satcore::profile_invert) && !can_invert());
 }
 
 // Values from the settings file go through the same limits as the screen.
@@ -1452,6 +1454,8 @@ void SatelliteTxView::check_frame_settings() {
     if (limit((int32_t)doppler_setting, ::satellite_tx::max_doppler_offset_hz, 100) != (int32_t)doppler_setting) doppler_setting = 0;
     if (limit((int32_t)drift_setting, ::satellite_tx::max_doppler_drift_hz_s, 10) != (int32_t)drift_setting) drift_setting = 0;
     if (pass_setting < ::satellite_tx::min_pass_s || pass_setting > ::satellite_tx::max_pass_s || pass_setting % 10) pass_setting = 600;
+    // no mode in the file (or a bad one): an old offset or drift was Linear
+    if (doppler_mode >= doppler_unset) doppler_mode = doppler_setting || drift_setting ? doppler_linear : doppler_off;
     char call[7];
     uint8_t ssid;
     dst_setting = clean_callsign(dst_setting, call, ssid);
@@ -1538,15 +1542,22 @@ void SatelliteTxView::row_step(Row row, int delta) {
             scrambler_setting = v == (uint32_t)sf.scrambler ? 1 : (v ? v + 1 : 0);
             break;
         }
+        case Row::Mode:
+            doppler_mode = step_in(doppler_mode, delta, doppler_off, doppler_leo);
+            refresh();
+            return;
         case Row::Doppler:
             doppler_setting = limit((int32_t)doppler_setting + delta * 100, ::satellite_tx::max_doppler_offset_hz, 100);
-            break;
+            refresh();
+            return;
         case Row::Drift:
             drift_setting = limit((int32_t)drift_setting + delta * 10, ::satellite_tx::max_doppler_drift_hz_s, 10);
-            break;
+            refresh();
+            return;
         case Row::Pass:
             pass_setting = step_in(pass_setting, delta * 10, ::satellite_tx::min_pass_s, ::satellite_tx::max_pass_s);
-            break;
+            refresh();
+            return;
         default:
             return;  // callsigns: text only
     }
@@ -1585,15 +1596,15 @@ void SatelliteTxView::row_select(Row row) {
                 });
 }
 
-FrameRows::FrameRows(Rect parent_rect, SatelliteTxView& owner)
-    : Widget{parent_rect}, owner_{owner} {
+FrameRows::FrameRows(Rect parent_rect, SatelliteTxView& owner, bool doppler)
+    : Widget{parent_rect}, owner_{owner}, doppler_{doppler} {
     set_focusable(true);
 }
 
 void FrameRows::paint(Painter& painter) {
     const Rect r = screen_rect();
     Row rows[(size_t)Row::COUNT];
-    const uint8_t n = owner_.frame_rows(rows);
+    const uint8_t n = owner_.frame_rows(rows, doppler_);
     if (selected_ >= n) selected_ = n - 1;
     // more rows than lines: the list scrolls with the selection
     if (selected_ < top_) top_ = selected_;
@@ -1610,9 +1621,8 @@ void FrameRows::paint(Painter& painter) {
 
     for (uint8_t i = top_; i < n && i < top_ + visible_rows; i++) {
         const Point at{r.left(), r.top() + (i - top_) * 16};
-        // Doppler is not part of the frame: a line sets it apart
-        if (rows[i] == Row::Doppler) painter.draw_hline(at, r.width(), Theme::getInstance()->fg_medium->foreground);
-        painter.draw_string(at, *Theme::getInstance()->fg_light, row_labels[(int)rows[i]]);
+        const bool peak = rows[i] == Row::Doppler && owner_.doppler_mode == SatelliteTxView::doppler_leo;
+        painter.draw_string(at, *Theme::getInstance()->fg_light, peak ? "Peak" : row_labels[(int)rows[i]]);
         const Style& style = *level_style(rows[i] == Row::Profile ? expect : owner_.row_level(rows[i]));
         const std::string value = owner_.row_value(rows[i]);
         const Point value_at{r.right() - 4 - (int)value.size() * 8, at.y()};
@@ -1622,6 +1632,7 @@ void FrameRows::paint(Painter& painter) {
             painter.draw_string(value_at, style, value);
     }
 
+    if (doppler_) return;  // the burst lines belong to the frame
     const bool too_long = owner_.stream_bits == 0 && owner_.payload_length() > 0;
     const Point summary{r.left(), r.bottom() - 34};
     painter.draw_string(summary, *level_style(too_long ? corrupted : level),
@@ -1631,7 +1642,7 @@ void FrameRows::paint(Painter& painter) {
 
 void FrameRows::step(int delta) {
     Row rows[(size_t)Row::COUNT];
-    owner_.frame_rows(rows);
+    owner_.frame_rows(rows, doppler_);
     if (delta)
         owner_.row_step(rows[selected_], delta);
     else
@@ -1641,7 +1652,7 @@ void FrameRows::step(int delta) {
 
 bool FrameRows::on_key(KeyEvent key) {
     Row rows[(size_t)Row::COUNT];
-    const uint8_t n = owner_.frame_rows(rows);
+    const uint8_t n = owner_.frame_rows(rows, doppler_);
     switch (key) {
         case KeyEvent::Up:
             if (selected_ == 0) return false;
@@ -1672,14 +1683,23 @@ bool FrameRows::on_encoder(EncoderEvent delta) {
     return true;
 }
 
-DataFrameView::DataFrameView(NavigationView&, SatelliteTxView& owner)
-    : owner_{owner} {
+// The Data frame screen, or with doppler the Doppler screen: the same list
+// with the other rows.
+DataFrameView::DataFrameView(NavigationView&, SatelliteTxView& owner, bool doppler)
+    : owner_{owner}, doppler_{doppler} {
     add_children({&rows, &button_defaults});
     button_defaults.on_select = [this](Button&) {
-        owner_.frame_defaults();
+        if (doppler_)
+            owner_.doppler_mode = SatelliteTxView::doppler_off;
+        else
+            owner_.frame_defaults();
         owner_.refresh();
         update();
     };
+}
+
+std::string DataFrameView::title() const {
+    return doppler_ ? "Doppler" : "Data frame";
 }
 
 void DataFrameView::focus() {

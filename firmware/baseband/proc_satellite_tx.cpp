@@ -96,6 +96,9 @@ inline int32_t pass_level(uint32_t k) {
     return j < 0 ? pass_curve[-j] : -pass_curve[j];
 }
 
+// +-max_doppler_offset_hz as doppler_freq holds it: phase step x 2^24
+constexpr int64_t doppler_limit = (int64_t)((((uint64_t)max_doppler_offset_hz << 32) / SATELLITE_TX_SAMPLERATE) << 24);
+
 inline int parity(uint32_t v) {
     v ^= v >> 4;
     v ^= v >> 2;
@@ -414,6 +417,10 @@ cold void SatelliteTxProcessor::doppler_buffer(size_t count) {
     } else if (doppler) {
         const int64_t step = (int64_t)doppler_rate * half;
         doppler_freq += step;
+        // a drift stops at the range limit: a long or continuous TX would
+        // otherwise walk out of the band the app checked
+        if (doppler_freq > doppler_limit) doppler_freq = doppler_limit;
+        if (doppler_freq < -doppler_limit) doppler_freq = -doppler_limit;
         doppler_step = (uint32_t)(doppler_freq >> 24);
         doppler_freq += step;
     }
@@ -493,9 +500,7 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
     const uint64_t bits = ((flags & flag::conv) ? 2 * (source + conv_tail_bits) : source) +
                           (rrc_shape ? rrc_tail_symbols * bps : 0);
     if (!cont && bits > (uint64_t)max_airtime_s * message.symbol_rate * bps) return false;
-    // continuous: offset alone, or the pass; a straight drift for 15 min
-    // would walk far off
-    if (cont && message.doppler_drift_hz_s != 0) return false;
+    // a pass only in continuous TX; a drift stops at the range limit
     if (message.pass_s && (!cont || (uint16_t)(message.pass_s - min_pass_s) > max_pass_s - min_pass_s)) return false;
 
     if (manchester_on && !one_bit) return false;

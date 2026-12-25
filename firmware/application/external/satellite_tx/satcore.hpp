@@ -185,10 +185,9 @@ constexpr uint8_t profile_invert = 0x01;
 constexpr uint8_t profile_weak_sync = 0x02;  // shortest preamble
 constexpr uint8_t profile_wrong_crc = 0x04;
 constexpr uint8_t profile_wrong_sync = 0x08;
-constexpr uint8_t profile_saved = 0x10;    // no red setting: may stay selected after a restart
-constexpr uint8_t profile_doppler = 0x20;  // LEO pass: +10 kHz, -120 Hz/s (set by the app)
+constexpr uint8_t profile_saved = 0x10;  // no red setting: may stay selected after a restart
 
-constexpr uint8_t profile_count = 11;
+constexpr uint8_t profile_count = 10;
 extern const FrameProfile profiles[profile_count];
 
 // TM with RS or Conv, Raw with Conv
