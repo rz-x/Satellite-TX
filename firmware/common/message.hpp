@@ -2154,7 +2154,9 @@ class SatelliteTxConfigureMessage : public Message {
         uint32_t error_seed = 0,
         uint32_t protect_bits = 0,
         int32_t doppler_offset_hz = 0,
-        int16_t doppler_drift_hz_s = 0)
+        int16_t doppler_drift_hz_s = 0,
+        uint8_t mode = 0,
+        uint16_t pass_s = 0)
         : Message{ID::SatelliteTxConfigure},
           symbol_rate{symbol_rate},
           deviation{deviation},
@@ -2171,14 +2173,16 @@ class SatelliteTxConfigureMessage : public Message {
           error_seed{error_seed},
           protect_bits{protect_bits},
           doppler_offset_hz{doppler_offset_hz},
-          doppler_drift_hz_s{doppler_drift_hz_s} {}
+          doppler_drift_hz_s{doppler_drift_hz_s},
+          mode{mode},
+          pass_s{pass_s} {}
 
     uint32_t symbol_rate;         // Bd; with Manchester the bit rate before bi-phase
     uint32_t deviation;           // Hz for FSK (outer level) and AFSK, mrad for PM
     uint8_t mod;                  // Mod
     uint8_t shape;                // Shape
     uint8_t flags;                // satellite_tx::flag
-    uint8_t subcarrier_ratio;     // PM: 0 = data on the carrier, else sine subcarrier at ratio x rate
+    uint8_t subcarrier_ratio;     // must be 0: PCM/PSK/PM (PM subcarrier) was removed for space
     uint32_t stream_length_bits;  // per pass; with PRBS the PRBS bits per pass
     uint32_t progress_notice;     // TXProgress every N source bits, 0 = off
     uint16_t repeat;              // play the stream this many times back to back
@@ -2189,6 +2193,8 @@ class SatelliteTxConfigureMessage : public Message {
     uint32_t protect_bits;       // source bits at the start of each pass that never get errors
     int32_t doppler_offset_hz;   // Hz at the start of the burst, 0 = no Doppler
     int16_t doppler_drift_hz_s;  // Hz per second, continues over repeats
+    uint8_t mode;                // satellite_tx::TxMode
+    uint16_t pass_s;             // continuous: Doppler follows a pass this long, peak = doppler_offset_hz
 };
 
 class RTTYDataMessage : public Message {

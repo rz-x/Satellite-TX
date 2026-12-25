@@ -6,7 +6,8 @@
  *   - the whole signal, not just the centre, sits inside a band of the region,
  *     over all of its Doppler walk
  *   - bandwidth class of the region, where there is one
- *   - length of one transmission (60 s, 1 s in the US/CA 433 MHz rows)
+ *   - length of one transmission (60 s, 1 s in the US/CA 433 MHz rows;
+ *     continuous TX up to 15 min, in a lab region only)
  *   - duty cycle per hour and the silent period after a burst
  *
  * This is here to stop mistakes, not to stop anybody who edits the source.
@@ -43,6 +44,7 @@ constexpr uint8_t tx_gain_cap_db(uint8_t region_index) {
     return region_index < region_count ? regions[region_index].tx_gain_cap_db : 0;
 }
 inline constexpr uint32_t airtime_cap_ms = 60000;
+inline constexpr uint32_t continuous_cap_ms = 900000;
 inline constexpr uint32_t duty_window_ms = 3600000;
 
 // 64-bit on purpose: freq - bw/2 must not wrap for silly inputs.
@@ -68,11 +70,7 @@ constexpr Verdict check_frequency(int64_t freq_hz, uint32_t bw_hz, uint8_t regio
         if (s.lo <= hz(deny_list[i].hi_khz) && s.hi >= hz(deny_list[i].lo_khz))
             return Verdict::Denied;
 
-    bool inside = false;
-    for (uint8_t i = 0; i < region.band_count; i++)
-        if (s.lo >= hz(region.bands[i].lo_khz) && s.hi <= hz(region.bands[i].hi_khz))
-            inside = true;
-    if (!inside) return Verdict::OutOfBand;
+    if (s.lo < hz(region.band.lo_khz) || s.hi > hz(region.band.hi_khz)) return Verdict::OutOfBand;
 
     if (region.max_bw_hz != 0 && bw_hz > region.max_bw_hz) return Verdict::TooWide;
     return Verdict::Allowed;
@@ -96,26 +94,16 @@ constexpr Sweep sweep(int64_t freq_hz, uint32_t bw_hz, int32_t offset_hz, int32_
 }
 
 // Pulls a frequency to the nearest spot where the signal fits in the region.
-// If the signal is wider than every band there is nothing to pull to, and
+// If the signal is wider than the band there is nothing to pull to, and
 // the frequency comes back untouched (check_frequency will then refuse it).
 constexpr int64_t clamp_to_region(int64_t freq_hz, uint32_t bw_hz, uint8_t region_index) {
     if (region_index >= region_count) return freq_hz;
     const Region& region = regions[region_index];
     const int64_t half = bw_hz / 2;
-    int64_t best = freq_hz;
-    int64_t best_distance = -1;
-    for (uint8_t i = 0; i < region.band_count; i++) {
-        const int64_t lo = hz(region.bands[i].lo_khz) + half;
-        const int64_t hi = hz(region.bands[i].hi_khz) - half;
-        if (lo > hi) continue;
-        const int64_t c = freq_hz < lo ? lo : (freq_hz > hi ? hi : freq_hz);
-        const int64_t d = c > freq_hz ? c - freq_hz : freq_hz - c;
-        if (best_distance < 0 || d < best_distance) {
-            best = c;
-            best_distance = d;
-        }
-    }
-    return best;
+    const int64_t lo = hz(region.band.lo_khz) + half;
+    const int64_t hi = hz(region.band.hi_khz) - half;
+    if (lo > hi) return freq_hz;
+    return freq_hz < lo ? lo : (freq_hz > hi ? hi : freq_hz);
 }
 
 // Same, but on a 5 kHz grid: the clamp can leave the frequency at something
@@ -151,6 +139,14 @@ constexpr uint32_t tx_timeout_margin_ms = 500;
 
 constexpr bool tx_overdue(uint32_t now_ms, uint32_t start_ms, uint32_t airtime_ms) {
     return (uint32_t)(now_ms - start_ms) >= airtime_ms + tx_timeout_margin_ms;
+}
+
+// The baseband answers a setup it takes with a TXProgress from its first
+// buffer. No answer for a second: it refused, and the radio would only
+// carry silence until the timeout above (15 min in continuous TX).
+inline constexpr uint32_t tx_answer_ms = 1000;
+constexpr bool tx_unanswered(uint32_t now_ms, uint32_t start_ms, bool answered) {
+    return !answered && (uint32_t)(now_ms - start_ms) >= tx_answer_ms;
 }
 
 // Required silence after a burst. The rules say "30 times the duration of
@@ -204,6 +200,16 @@ struct TxAccount {
         return wait;
     }
 
+    // The TX ended (STOP, a region change, the end): only the time on air
+    // counts, for the gap and the hourly budget.
+    constexpr void end(uint32_t now_ms) {
+        const uint32_t on_air = (uint32_t)(now_ms - last_start_ms);
+        if (!has_last || on_air >= last_airtime_ms) return;
+        const uint32_t unused = last_airtime_ms - on_air;
+        used_ms = used_ms > unused ? used_ms - unused : 0;
+        last_airtime_ms = on_air;
+    }
+
     constexpr void add(uint32_t now_ms, uint32_t airtime_ms, uint8_t region_index) {
         if (!started) {
             started = true;
@@ -218,14 +224,18 @@ struct TxAccount {
     }
 };
 
+// Continuous TX is for the bench: only a lab region allows it, and then
+// for 15 minutes.
 constexpr Verdict check_tx(
     int64_t freq_hz,
     uint32_t bw_hz,
     uint8_t region_index,
-    uint32_t airtime_ms) {
+    uint32_t airtime_ms,
+    bool continuous = false) {
     const Verdict v = check_frequency(freq_hz, bw_hz, region_index);
     if (v != Verdict::Allowed) return v;
-    if (airtime_ms > max_tx_ms(region_index)) return Verdict::TooLong;
+    if (continuous && !regions[region_index].lab) return Verdict::TooLong;
+    if (airtime_ms > (continuous ? continuous_cap_ms : max_tx_ms(region_index))) return Verdict::TooLong;
     const uint32_t budget = duty_budget_ms(region_index);
     if (budget != 0 && airtime_ms > budget) return Verdict::DutyCycle;
     return Verdict::Allowed;

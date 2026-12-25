@@ -5,14 +5,15 @@
  * GPL-3.0-or-later
  *
  * Satellite TX modulator at 2.28 Msps: 2-FSK/MSK, 4-FSK, GFSK/GMSK, AFSK,
- * BPSK, QPSK, DQPSK, OQPSK, 8PSK, 16APSK, 16QAM, PCM/PM (direct or on a
- * sine subcarrier) and CW, with an optional Doppler offset and drift.
+ * BPSK, QPSK, DQPSK, OQPSK, 8PSK, 16APSK, 16QAM, PCM/PM and CW, with an
+ * optional Doppler offset and drift, or a LEO pass in continuous mode.
  *
- * Bits come from shared_memory.bb_data (up to 4096, MSB first) or from a PRBS
- * generator, and go through
+ * Bits come from shared_memory.bb_data (up to 4096, MSB first) or from a
+ * PRBS generator, and go through
  *   source -> convolutional code -> NRZ-M -> Manchester -> symbol mapper
  * with each stage optional. The stream goes out `repeat` times, with
- * TXProgress on the way and silence after the end.
+ * TXProgress on the way and silence after the end. In continuous mode the
+ * same stream goes out until a stop message or 15 minutes.
  *
  * Symbol timing comes from a 32-bit accumulator rather than a samples-per-bit
  * counter, so 9600 Bd is 9600 and not 2280000/237.
@@ -28,7 +29,6 @@
  *   DQPSK   phase step 00 = 0, 01 = +90, 11 = 180, 10 = -90 degrees
  *   8PSK, 16APSK  DVB-S2 (EN 302 307-1 figures 10 and 11)
  *   16QAM   Gray per axis, bits 0-1 on I, bits 2-3 on Q, see the points header
- *   4FSK    01 = +3, 00 = +1, 10 = -1, 11 = -3 (as in P25 C4FM)
  */
 
 #ifndef __PROC_SATELLITE_TX_HPP__
@@ -65,7 +65,6 @@ class SatelliteTxProcessor : public BasebandProcessor {
         SmoothOffset,  // OQPSK, Q half a symbol late
         Rrc,
         Pm,
-        PmSubcarrier,
     };
 
     static constexpr uint32_t history_size = 7;  // RRC span + 1 for the OQPSK offset
@@ -80,6 +79,7 @@ class SatelliteTxProcessor : public BasebandProcessor {
     bool next_symbol();
     void finish();
     bool push_progress();
+    void doppler_buffer(size_t count);
 
     size_t run_fsk(const buffer_c8_t& buffer, size_t i);
     size_t run_gauss(const buffer_c8_t& buffer, size_t i);
@@ -88,10 +88,11 @@ class SatelliteTxProcessor : public BasebandProcessor {
     size_t run_smooth_offset(const buffer_c8_t& buffer, size_t i);
     size_t run_rrc(const buffer_c8_t& buffer, size_t i);
     size_t run_pm(const buffer_c8_t& buffer, size_t i);
-    size_t run_pm_subcarrier(const buffer_c8_t& buffer, size_t i);
 
     bool active{false};
-    bool done_pending{false};  // "done" did not fit in the queue yet
+    bool done_pending{false};  // a TXProgress to send: the start, or one the queue had no room for
+    bool continuous{false};
+    uint32_t samples_sent{0};  // continuous: for the 15 min cap and the pass
     Mod mod{Mod::FSK};
     Path path{Path::Fsk};
     uint8_t bits_per_symbol{1};
@@ -159,7 +160,6 @@ class SatelliteTxProcessor : public BasebandProcessor {
     uint32_t mark_step{0};
     uint32_t space_step{0};
     int32_t pm_step{0};  // phase per unit of the modulating signal
-    uint8_t subcarrier_ratio{0};
 
     // Doppler: phase step per sample with 24 more bits below it, what it
     // moves by per sample, and the step used for the current buffer
@@ -167,6 +167,9 @@ class SatelliteTxProcessor : public BasebandProcessor {
     int64_t doppler_freq{0};
     int32_t doppler_rate{0};
     uint32_t doppler_step{0};
+    // continuous: Doppler over a pass, 2^52 = the whole pass
+    uint32_t pass_rate{0};  // per sample, 0 = no pass
+    int32_t pass_peak{0};   // phase step at the peak offset
 
     TXProgressMessage txprogress_message{};
 

@@ -77,8 +77,6 @@ inline constexpr uint32_t max_fsk_deviation = 400000;
 inline constexpr uint32_t max_afsk_deviation = 20000;
 inline constexpr uint32_t min_pm_index = 100;  // mrad
 inline constexpr uint32_t max_pm_index = 1500;
-inline constexpr uint32_t max_subcarrier_ratio = 32;
-inline constexpr uint32_t max_subcarrier_hz = 300000;
 inline constexpr uint32_t max_buffer_bits = 4096;  // bb_data is 512 bytes
 // longest burst, in the app and in the baseband
 inline constexpr uint32_t max_airtime_s = 60;
@@ -92,6 +90,17 @@ inline constexpr uint32_t rrc_tail_symbols = 6;  // zero symbols that flush the 
 inline constexpr int32_t max_doppler_offset_hz = 50000;
 inline constexpr int32_t max_doppler_drift_hz_s = 2000;
 inline constexpr uint16_t doppler_mods = 1 << (int)Mod::FSK | 1 << (int)Mod::AFSK | 1 << (int)Mod::PM;  // bit = Mod
+
+// Continuous TX (CUSTOM region only, the app checks that): the same frame
+// plays back to back until Stop, at most max_continuous_s. Doppler then
+// follows a LEO pass of pass_s seconds instead of offset + drift.
+enum class TxMode : uint8_t {
+    Burst = 0,
+    Continuous,
+};
+inline constexpr uint32_t max_continuous_s = 900;
+inline constexpr uint16_t min_pass_s = 60;
+inline constexpr uint16_t max_pass_s = 900;
 
 // M4 time. At 200 MHz and 2.28 MS/s there are 87.7 cycles per sample; the
 // rule is 70 at most (80 %). A sample loop costs a fixed part, and the
