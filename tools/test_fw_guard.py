@@ -25,6 +25,7 @@ CPP = r"""
 #include <cstdio>
 #include <initializer_list>
 #include <cstdlib>
+#include <cstring>
 using namespace ui::external_app::satellite_tx::guard;
 
 // rows move when regions.json changes, so look them up by name
@@ -148,10 +149,7 @@ int main(int argc, char** argv) {
         bad += swept(below, 2000, 0, 1000, custom) != Verdict::Denied;     // starts on the edge
         bad += swept(below, -1000, -300, 60000, custom) != Verdict::Allowed;  // walks away
         bad += swept(below + 30000, 0, -400, 60000, custom) != Verdict::Denied;  // starts above, walks down across it
-        int64_t top = 0;
-        for (uint8_t i = 0; i < regions[eu433].band_count; i++)
-            if (hz(regions[eu433].bands[i].lo_khz) <= 433920000 && hz(regions[eu433].bands[i].hi_khz) >= 433920000)
-                top = hz(regions[eu433].bands[i].hi_khz) - 6000 - 1000;  // 1 kHz under the top edge
+        const int64_t top = hz(regions[eu433].band.hi_khz) - 6000 - 1000;  // 1 kHz under the top edge
         bad += swept(top, 0, 0, 30000, eu433) != Verdict::Allowed;
         bad += swept(top, 0, 33, 30000, eu433) != Verdict::Allowed;        // 990 Hz up
         bad += swept(top, 0, 34, 30000, eu433) != Verdict::OutOfBand;      // 1020 Hz up: past the edge
@@ -165,6 +163,73 @@ int main(int argc, char** argv) {
             bad += check_frequency(c, s.bw_hz, eu433) != Verdict::Allowed;
         }
         bad += snap_to_region(433920000, 28800, eu433) != 433920000;
+
+        // An early end gives back the time not sent: continuous, STOP after
+        // 10 s, then a burst and a new continuous TX go at once in CUSTOM
+        {
+            TxAccount e;
+            e.add(1000, continuous_cap_ms, custom);
+            bad += e.wait_ms(11000, 1000, custom) != 890000;  // during the TX: what the reviewer saw
+            e.end(11000);
+            bad += e.last_airtime_ms != 10000 || e.used_ms != 10000;
+            bad += e.wait_ms(11000, 1000, custom) != 0;
+            bad += e.wait_ms(11001, continuous_cap_ms, custom) != 0;
+            e.end(20000);  // a second STOP changes nothing
+            bad += e.last_airtime_ms != 10000;
+        }
+        {
+            // US433: 1 s burst stopped after 200 ms owes the gap of 200 ms
+            // on air (min 10 s), not of 1 s
+            uint8_t us433 = 255;
+            for (uint8_t i = 0; i < region_count; i++)
+                if (strcmp(regions[i].name, "US433") == 0) us433 = i;
+            bad += us433 == 255;
+            TxAccount e;
+            e.add(5000, 1000, us433);
+            e.end(5200);
+            bad += e.wait_ms(5200, 100, us433) != 10000;
+            bad += e.wait_ms(15200, 100, us433) != 0;
+            // EU868: 1 % duty, 36 s an hour; a 30 s burst stopped at 5 s
+            // leaves 31 s of budget
+            TxAccount d;
+            d.add(0, 30000, eu868);
+            d.end(5000);
+            bad += d.used_ms != 5000 || d.wait_ms(5000, 31000, eu868) != 0 || d.wait_ms(5000, 31001, eu868) == 0;
+            // a TX that ran its full time keeps its full charge
+            TxAccount f;
+            f.add(0, 30000, eu868);
+            f.end(30400);
+            bad += f.used_ms != 30000 || f.last_airtime_ms != 30000;
+        }
+        // no answer from the baseband for a second: the app stops
+        bad += tx_unanswered(999, 0, false) || !tx_unanswered(1000, 0, false) || tx_unanswered(5000, 0, true);
+        bad += tx_unanswered(487, 0xFFFFFE00u, false) || !tx_unanswered(488, 0xFFFFFE00u, false);  // tick wrap: 999 and 1000 ms
+
+        // Continuous TX: a lab region only, 15 minutes, and the whole LEO pass
+        // (+-peak around the carrier) is checked, as the app calls sweep()
+        bad += check_tx(433920000, 12000, custom, continuous_cap_ms, true) != Verdict::Allowed;
+        bad += check_tx(433920000, 12000, custom, continuous_cap_ms + 1, true) != Verdict::TooLong;
+        bad += check_tx(433920000, 12000, custom, continuous_cap_ms, false) != Verdict::TooLong;  // a burst keeps 60 s
+        bad += check_tx(433920000, 12000, eu433, 1000, true) != Verdict::TooLong;               // no continuous outside the lab
+        for (uint8_t r = 0; r < region_count; r++)
+            if (!regions[r].lab) bad += check_tx(hz(regions[r].band.lo_khz) + hz(regions[r].band.hi_khz) / 2 - hz(regions[r].band.lo_khz) / 2,
+                                                 500, r, 1000, true) != Verdict::TooLong;
+        auto pass = [](int64_t f, int32_t peak) {
+            const Sweep s = sweep(f, 12000, -peak, 2 * peak, 1000);
+            return check_tx(s.freq_hz, s.bw_hz, custom, continuous_cap_ms, true);
+        };
+        for (int32_t peak : {50000, -50000, 12345, 0}) {
+            const Sweep s = sweep(433920000, 12000, -peak, 2 * peak, 1000);
+            const int64_t a = peak < 0 ? -peak : peak;
+            bad += s.freq_hz != 433920000 || s.bw_hz != 12000 + 2 * a;  // carrier +- peak, plus the signal
+        }
+        const int64_t sar_lo = hz(deny_list[sar].lo_khz), sar_hi = hz(deny_list[sar].hi_khz);
+        bad += pass(sar_lo - 6000 - 50000 - 1, 50000) != Verdict::Allowed;   // the top of the pass 1 Hz under the band
+        bad += pass(sar_lo - 6000 - 50000, 50000) != Verdict::Denied;        // touches it
+        bad += pass(sar_lo - 6000 - 50000, -50000) != Verdict::Denied;       // the sign of the peak makes no difference
+        bad += pass(sar_hi + 6000 + 50000 + 1, 50000) != Verdict::Allowed;   // above the band, the bottom of the pass clear
+        bad += pass(sar_hi + 6000 + 50000, 50000) != Verdict::Denied;
+        bad += pass(sar_lo - 6000 - 1, 0) != Verdict::Allowed;               // no Doppler: the signal alone
         printf("%d\n", bad);
         return 0;
     }

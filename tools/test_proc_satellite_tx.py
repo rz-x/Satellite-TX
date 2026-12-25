@@ -124,6 +124,7 @@ HARNESS = r"""
 #include "proc_satellite_tx.hpp"
 #include "portapack_shared_memory.hpp"
 #include "satcore.hpp"
+#include "satellite_tx_pass.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -433,10 +434,45 @@ static void test_robustness() {
     for (auto& s : block) silent = silent && s.re == 0 && s.im == 0;
     check("unrelated message does not start a transmission", silent);
 
-    // progress_notice = 0 must not divide by zero, and sends only 'done'
+    // progress_notice = 0 must not divide by zero, and sends only the start
+    // answer and 'done'
     const Msg no_progress = legacy_msg(FSK, 9600, 2400, 64, 0);
     auto iq = run(proc, no_progress, 100000);
-    check("progress_notice 0: only the 'done' message", shared_memory.application_queue.sent.size() == 1 && shared_memory.application_queue.sent[0].done);
+    {
+        const auto& sent = shared_memory.application_queue.sent;
+        check("progress_notice 0: only the start answer (0, not done) and 'done'",
+              sent.size() == 2 && !sent[0].done && sent[0].progress == 0 && sent[1].done);
+    }
+
+    // The start answer: one TXProgress from the first buffer of a setup the
+    // baseband takes, none for one it refuses (the app stops the radio after
+    // a second without it), and it is offered again if the queue is busy.
+    {
+        SatelliteTxProcessor p2;
+        const uint8_t cont = (uint8_t)TxMode::Continuous;
+        const Msg good{9600, 2400, (uint8_t)Mod::FSK, (uint8_t)Shape::Plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0};
+        const Msg bad{9600, 2400, (uint8_t)Mod::FSK, (uint8_t)Shape::Plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 1000, 10, cont, 0};
+        shared_memory.application_queue.sent.clear();
+        p2.on_message(&good);
+        const bool none_before = shared_memory.application_queue.sent.empty();  // sent from the baseband thread
+        p2.execute(buf);
+        p2.execute(buf);
+        const auto& sent = shared_memory.application_queue.sent;
+        check("start answer: one TXProgress 0 on the first buffer of a continuous TX",
+              none_before && sent.size() == 1 && !sent[0].done && sent[0].progress == 0);
+        shared_memory.application_queue.sent.clear();
+        p2.on_message(&bad);
+        p2.execute(buf);
+        p2.execute(buf);
+        check("start answer: none for a refused continuous setup", shared_memory.application_queue.sent.empty());
+        shared_memory.application_queue.sent.clear();
+        shared_memory.application_queue.refuse = 1;
+        p2.on_message(&good);
+        p2.execute(buf);
+        const bool lost = shared_memory.application_queue.sent.empty();
+        p2.execute(buf);
+        check("start answer: offered again after a busy queue", lost && shared_memory.application_queue.sent.size() == 1);
+    }
 
     // a lost 'done' is offered again on the next buffers, once
     {
@@ -545,9 +581,7 @@ static void test_robustness() {
         {"FSK deviation too big", Msg{9600, 400001, F, plain, 0, 0, 100, 0}},
         {"PM index too small", Msg{2000, 99, P, plain, 0, 0, 100, 0}},
         {"PM index too big", Msg{2000, 1501, P, plain, 0, 0, 100, 0}},
-        {"PM subcarrier ratio too big", Msg{2000, 1000, P, plain, 0, 33, 100, 0}},
-        {"PM subcarrier above 300 kHz", Msg{40000, 1000, P, plain, 0, 8, 100, 0}},
-        {"PM subcarrier with Manchester", Msg{2000, 1000, P, plain, flag::manchester, 8, 100, 0}},
+        {"PM subcarrier (removed)", Msg{2000, 1000, P, plain, 0, 8, 100, 0}},
         {"subcarrier on BPSK", Msg{2000, 0, B, plain, 0, 8, 100, 0}},
         {"Manchester on QPSK", Msg{9600, 0, Q, plain, flag::manchester, 0, 100, 0}},
         {"DIFF on 8PSK", Msg{9600, 0, (uint8_t)Mod::PSK8, plain, flag::diff, 0, 100, 0}},
@@ -593,7 +627,7 @@ static void test_robustness() {
                           Msg{1000, 0, (uint8_t)Mod::QAM16, plain, 0, 0, 4000, 0, 60},
                           Msg{9600, 2400, F, plain, 0, 0, 100, 0, 1, 0, 0, 0, 0, 0, 50000, 2000},
                           Msg{9600, 2400, F, plain, 0, 0, 100, 0, 1, 0, 0, 0, 0, 0, -50000, -2000},
-                          Msg{2000, 1000, P, plain, 0, 8, 100, 0, 1, 0, 0, 0, 0, 0, -50000, 2000},
+                          Msg{2000, 1000, P, plain, 0, 0, 100, 0, 1, 0, 0, 0, 0, 0, -50000, 2000},
                           Msg{64000, 0, B, rrc, 0, 0, 100, 0}, Msg{38400, 0, (uint8_t)Mod::QAM16, rrc, 0, 0, 400, 0},
                           Msg{100000, 40000, F, gauss, 0, 0, 100, 0}};
     for (const auto& m : at_cap) {
@@ -627,8 +661,9 @@ static void test_parity() {
                 for (uint32_t d : devs)
                     for (uint8_t ra : ratios)
                         for (uint8_t f : flag_sets) {
-                            const sc::Link link{(Mod)m, (Shape)s, r, d, f, ra};
-                            const bool app_ok = sc::check_link(link) == sc::LinkError::None;
+                            const sc::Link link{(Mod)m, (Shape)s, r, d, f};
+                            // the subcarrier is gone: the app never sends a ratio, the baseband refuses one
+                            const bool app_ok = sc::check_link(link) == sc::LinkError::None && ra == 0;
                             // an accepted message reads its first bits at once: with a
                             // notice every bit, that shows up as progress
                             const Msg msg{r, d, m, s, f, ra, 64, 1};
@@ -647,12 +682,12 @@ static void test_parity() {
     for (uint8_t m = 0; m < (uint8_t)Mod::COUNT; m++)
         for (uint8_t s = 0; s < (uint8_t)Shape::COUNT; s++)
             for (uint32_t r : rates)
-                for (uint8_t ra : {0, 8}) {
+                {
                     const uint32_t d = m == (uint8_t)Mod::PM ? 1000 : 3000;
-                    sc::Link link{(Mod)m, (Shape)s, r, d, 0, ra};
+                    sc::Link link{(Mod)m, (Shape)s, r, d, 0};
                     link.doppler = true;
                     const bool app_ok = sc::check_link(link) == sc::LinkError::None;
-                    const Msg msg{r, d, m, s, 0, ra, 64, 1, 1, 0, 0, 0, 0, 0, 0, -10};
+                    const Msg msg{r, d, m, s, 0, 0, 64, 1, 1, 0, 0, 0, 0, 0, 0, -10};
                     shared_memory.application_queue.sent.clear();
                     proc.on_message(&msg);
                     const bool bb_ok = !shared_memory.application_queue.sent.empty();
@@ -947,8 +982,7 @@ static void test_doppler() {
         uint8_t ratio;
     };
     const Path paths[] = {{"FSK", Mod::FSK, Shape::Plain, 9600, 2400, 0}, {"GFSK", Mod::FSK, Shape::GaussBT05, 9600, 2400, 0},
-                          {"AFSK", Mod::AFSK, Shape::Plain, 1200, 3000, 0}, {"PM", Mod::PM, Shape::Plain, 2000, 1000, 0},
-                          {"PM subcarrier", Mod::PM, Shape::Plain, 2000, 1000, 8}};
+                          {"AFSK", Mod::AFSK, Shape::Plain, 1200, 3000, 0}, {"PM", Mod::PM, Shape::Plain, 2000, 1000, 0}};
     for (const Path& p : paths) {
         SatelliteTxProcessor proc;
         const Msg plain_msg{p.rate, p.dev, (uint8_t)p.m, (uint8_t)p.s, 0, p.ratio, 200, 0};
@@ -964,6 +998,199 @@ static void test_doppler() {
         }
         snprintf(label, sizeof(label), "Doppler on %s: sample length kept within %.1f", p.name, worst);
         check(label, keyed > 0 && iq.size() == ref.size() && worst <= 4.0);  // int8 sine table and the shift
+    }
+}
+
+// Continuous TX: the frame plays back to back until a stop message or the
+// 15 min cap, and the Doppler can follow a LEO pass.
+static bool keyed_block(SatelliteTxProcessor& proc, complex8_t* block, size_t count) {
+    const buffer_c8_t buf{block, count};
+    memset(block, 0, count * sizeof(complex8_t));
+    proc.execute(buf);
+    for (size_t k = 0; k < count; k++)
+        if (block[k].re != 0 || block[k].im != 0) return true;
+    return false;
+}
+
+static bool any_done() {
+    for (auto& m : shared_memory.application_queue.sent)
+        if (m.done) return true;
+    return false;
+}
+
+// What the baseband should put out at sample n of a pass, from the table
+// the way it reads it (Hz)
+static double pass_model(double peak, double pass_samples, double n) {
+    double pos = n / pass_samples;
+    if (pos >= 1) pos = 1 - 1e-12;
+    const double x = pos * 2 * pass_segments;
+    const int k = (int)x;
+    auto level = [](int i) { return i < (int)pass_segments ? (double)pass_curve[pass_segments - i] : -(double)pass_curve[i - pass_segments]; };
+    return peak * (level(k) + (level(k + 1) - level(k)) * (x - k)) / 32768.0;
+}
+
+static void test_continuous() {
+    char label[200];
+    const uint8_t F = (uint8_t)Mod::FSK, B = (uint8_t)Mod::BPSK, plain = (uint8_t)Shape::Plain;
+    const uint8_t cont = (uint8_t)TxMode::Continuous;
+    static complex8_t block[65536];
+
+    // what the baseband takes
+    struct Case {
+        const char* name;
+        Msg msg;
+        bool ok;
+    };
+    const Case cases[] = {
+        {"continuous, no Doppler", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0}, true},
+        {"continuous, offset only", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 20000, 0, cont, 0}, true},
+        {"continuous, 60 s pass", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 60}, true},
+        {"continuous, 900 s pass", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, -50000, 0, cont, 900}, true},
+        {"continuous, one frame longer than 60 s", Msg{50, 0, B, plain, 0, 0, 4000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0}, true},
+        {"burst, the same frame over 60 s", Msg{50, 0, B, plain, 0, 0, 4000, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, false},
+        {"continuous with a drift", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 1000, 10, cont, 0}, false},
+        {"pass of 59 s", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 59}, false},
+        {"pass of 901 s", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 901}, false},
+        {"pass on a burst", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, 0, 60}, false},
+        {"unknown mode 2", Msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0}, false},
+        {"pass on BPSK", Msg{9600, 0, B, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 50000, 0, cont, 60}, false},
+    };
+    for (const Case& c : cases) {
+        SatelliteTxProcessor proc;
+        shared_memory.application_queue.sent.clear();
+        proc.on_message(&c.msg);
+        snprintf(label, sizeof(label), "continuous: %s %s", c.name, c.ok ? "accepted" : "refused");
+        check(label, keyed_block(proc, block, 2048) == c.ok);
+    }
+
+    // past the repeat count and past 60 s with no done, then a stop message
+    // ends it at once
+    {
+        SatelliteTxProcessor proc;
+        const Msg msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0};
+        shared_memory.application_queue.sent.clear();
+        proc.on_message(&msg);
+        bool keyed = true;
+        for (size_t n = 0; n < 61 * 2280000; n += 65536) keyed = keyed && keyed_block(proc, block, 65536);
+        check("continuous: keyed for 61 s, 580 frames, no done", keyed && !any_done());
+        const Msg stop{0, 0, 0, 0, 0, 0, 0, 0};
+        proc.on_message(&stop);
+        check("continuous: the stop message ends it", !keyed_block(proc, block, 2048));
+    }
+
+    // the frame repeats as it is, no counter moves: BPSK 1200 Bd, 1900
+    // samples a bit, a 64-bit frame ten times over
+    {
+        SatelliteTxProcessor proc;
+        const Msg msg{1200, 0, B, plain, 0, 0, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0};
+        const auto iq = run(proc, msg, 10 * 64 * 1900 + 4096);
+        int errors = 0;
+        for (size_t b = 0; b < 10 * 64; b++) errors += (iq[(size_t)((b + 0.5) * 1900)].re > 0) != (bool)get_bit(b % 64);
+        check("continuous: the same frame back to back, 10 times", iq.size() >= 10 * 64 * 1900 && errors == 0);
+    }
+
+    // the cap: done at the first buffer from 15 min on, never before, and
+    // it holds with a busy queue
+    {
+        SatelliteTxProcessor proc;
+        const Msg msg{9600, 2400, F, plain, 0, 0, 1000, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0};
+        shared_memory.application_queue.sent.clear();
+        proc.on_message(&msg);
+        const uint64_t cap = (uint64_t)max_continuous_s * 2280000;
+        uint64_t sent = 0;
+        bool early = false;
+        const buffer_c8_t buf{block, 65536};
+        while (sent < cap) {
+            proc.execute(buf);
+            sent += 65536;
+            early = early || any_done();
+        }
+        shared_memory.application_queue.refuse = 2;
+        const bool keyed_at_cap = keyed_block(proc, block, 65536);
+        const bool held = !any_done();
+        keyed_block(proc, block, 65536);
+        keyed_block(proc, block, 65536);
+        snprintf(label, sizeof(label), "continuous: no done in the first %.1f s, silent and done at the cap after a busy queue",
+                 (double)sent / 2280000);
+        check(label, !early && !keyed_at_cap && held && any_done());
+    }
+
+    // a 60 s LEO pass, +-50 kHz, on FSK 1200 Bd +-3000 Hz: every bit comes
+    // back after taking the curve out, and the curve is what it should be
+    {
+        const double peak = 50000, T = 60, sps = 1900;
+        const size_t frame = 1200, bits = 61 * 1200;  // a second past the end of the pass
+        SatelliteTxProcessor proc;
+        const Msg msg{1200, 3000, F, plain, 0, 0, frame, 0, 1, 0, 0, 0, 0, 0, (int32_t)peak, 0, cont, (uint16_t)T};
+        shared_memory.application_queue.sent.clear();
+        proc.on_message(&msg);
+        std::vector<double> sum(bits, 0.0);
+        std::vector<int> count(bits, 0);
+        double last = 0, last_d = 0, jump = 0;
+        bool first = true;
+        size_t n = 0;
+        const buffer_c8_t buf{block, 2048};
+        while (n < bits * 1900) {
+            proc.execute(buf);
+            for (size_t k = 0; k < 2048; k++, n++) {
+                const double a = std::atan2((double)block[k].im, (double)block[k].re);
+                double d = a - last;
+                while (d > M_PI) d -= 2 * M_PI;
+                while (d < -M_PI) d += 2 * M_PI;
+                last = a;
+                if (n > 0 && !first) jump = std::max(jump, std::fabs(d - last_d));
+                if (n > 0) first = false;
+                last_d = d;
+                const size_t bit = n / 1900, in = n % 1900;
+                if (bit < bits && in >= 300 && in < 1600) {
+                    sum[bit] += d;
+                    count[bit]++;
+                }
+            }
+        }
+        int errors = 0;
+        double model_worst = 0, curve_worst = 0, sym_worst = 0, deviation_worst = 0;
+        const double tau2 = 1 / (0.95 * 0.95) - 1;
+        std::vector<double> dop(bits);
+        for (size_t b = 0; b < bits; b++) {
+            const double hz = sum[b] / count[b] * 2280000 / (2 * M_PI);
+            const double centre = (b + 0.5) * sps;
+            const double model = pass_model(peak, T * 2280000, centre);
+            const int want = get_bit(b % frame);
+            errors += (hz - model > 0) != (bool)want;
+            deviation_worst = std::max(deviation_worst, std::fabs(std::fabs(hz - model) - 3000));
+            dop[b] = hz - (want ? 3000 : -3000);
+            model_worst = std::max(model_worst, std::fabs(dop[b] - model));
+            if (centre < T * 2280000) {
+                const double u = 2 * centre / (T * 2280000) - 1;
+                curve_worst = std::max(curve_worst, std::fabs(dop[b] + peak * u / std::sqrt(u * u + tau2)));
+            }
+        }
+        const size_t pass_bits = (size_t)(T * 1200);
+        for (size_t b = 0; b < pass_bits / 2; b++) sym_worst = std::max(sym_worst, std::fabs(dop[b] + dop[pass_bits - 1 - b]));
+        double after = 0;
+        for (size_t b = pass_bits; b < bits; b++) after = std::max(after, std::fabs(dop[b] + 0.95 * peak));
+        snprintf(label, sizeof(label),
+                 "LEO pass 60 s +-50 kHz on FSK: %zu bits, %d errors, curve off the table by %.1f Hz, off the exact curve by %.1f Hz, "
+                 "tone %.1f Hz off",
+                 bits, errors, model_worst, curve_worst, deviation_worst);
+        printf("  %s\n", label);
+        // the int8 output and the hard FSK steps alone give about 9 Hz on a steady tone (after the pass)
+        check(label, errors == 0 && model_worst < 20 && curve_worst < 100 && deviation_worst < 20);
+        snprintf(label, sizeof(label), "LEO pass: starts at %+.0f Hz, %+.0f Hz in the middle, ends at %+.0f Hz (95 %% of 50 kHz)", dop[0],
+                 dop[pass_bits / 2], dop[pass_bits - 1]);
+        printf("  %s\n", label);
+        check(label, std::fabs(dop[0] - 0.95 * peak) < 100 && std::fabs(dop[pass_bits / 2]) < 50 &&
+                         std::fabs(dop[pass_bits - 1] + 0.95 * peak) < 100);
+        snprintf(label, sizeof(label), "LEO pass: symmetric within %.1f Hz, holds -95 %% after the end within %.1f Hz", sym_worst, after);
+        printf("  %s\n", label);
+        check(label, sym_worst < 30 && after < 15);
+        // one sample to the next the phase moves by the tone plus Doppler; a
+        // jump at a buffer or table segment edge would show here. The int8
+        // output alone makes up to about 0.07 rad.
+        snprintf(label, sizeof(label), "LEO pass: phase steps change by %.4f rad at most (no jumps)", jump);
+        printf("  %s\n", label);
+        check(label, jump < 0.1);
     }
 }
 
@@ -987,7 +1214,7 @@ static int dump(int argc, char** argv) {
     f = fopen(argv[3], "wb");
     fwrite(iq.data(), sizeof(complex8_t), iq.size(), f);
     fclose(f);
-    const sc::Link link{(Mod)msg.mod, (Shape)msg.shape, msg.symbol_rate, msg.deviation, msg.flags, msg.subcarrier_ratio};
+    const sc::Link link{(Mod)msg.mod, (Shape)msg.shape, msg.symbol_rate, msg.deviation, msg.flags};
     printf("done=%d progress=%u messages=%zu airtime=%u bw=%u\n", dones, progress, shared_memory.application_queue.sent.size(),
            sc::airtime_ms(link, msg.stream_length_bits, msg.repeat), sc::occupied_bw_hz(link));
     return 0;
@@ -1019,6 +1246,7 @@ int main(int argc, char** argv) {
     test_parity();
     test_errors();
     test_doppler();
+    test_continuous();
 
     printf("C++ part: %d/%d PASS\n", total - fails, total);
     return fails ? 1 : 0;
@@ -1209,17 +1437,9 @@ def demod_and_check(r: Runner, name: str, rate: int, dev: int, mod: str, shape: 
             check(f"{name}: constant envelope", env.min() > 118 and env.max() < 131)
     elif mod == "PM":
         ph = np.unwrap(np.angle(iq[:end]))
-        if ratio == 0:
-            vals = np.array([ph[sample_index(k + 0.75, step)] for k in range(nsym)])
-            check(f"{name}: phase deviation = index",
-                  abs(np.abs(vals).mean() - dev / 1000) < 0.03 * dev / 1000 + 0.03)
-        else:
-            n = np.arange(end)
-            sub = np.sin(2 * math.pi * ratio * ((n * step) % 2**32) / 2**32)
-            idx = (n * step) >> 32
-            vals = np.array([np.sum((ph * sub)[idx == k]) for k in range(nsym)])
-            peak = np.abs(ph).max()
-            check(f"{name}: subcarrier peak deviation = index", abs(peak - dev / 1000) < 0.05 * dev / 1000 + 0.03)
+        vals = np.array([ph[sample_index(k + 0.75, step)] for k in range(nsym)])
+        check(f"{name}: phase deviation = index",
+              abs(np.abs(vals).mean() - dev / 1000) < 0.03 * dev / 1000 + 0.03)
         got = [int(v > 0) for v in vals]
         env = np.abs(iq[:end])
         check(f"{name}: constant envelope", env.min() > 118 and env.max() < 131)
@@ -1401,9 +1621,6 @@ def python_part(exe: Path, tmp: Path) -> None:
     demod_and_check(r, "PCM/PM 2000 Bi-phase-L", 2000, 1000, "PM", "Plain", F_MAN, length=300)
     demod_and_check(r, "PCM/PM 100 kBd index 0.1 (max rate, min index)", 100000, 100, "PM", "Plain", 0, length=2000)
     demod_and_check(r, "PCM/PM index 1.5 NRZ-M", 9600, 1500, "PM", "Plain", F_DIFF, length=500)
-    demod_and_check(r, "PCM/PSK/PM 2000 subcarrier x8", 2000, 1000, "PM", "Plain", 0, ratio=8, length=300)
-    demod_and_check(r, "PCM/PSK/PM 9375 subcarrier x32 (300 kHz)", 9375, 800, "PM", "Plain", F_CONV, ratio=32,
-                    length=300)
 
     # The first PRBS bits against the published start of each sequence
     check("PRBS-9 reference: x^9 + x^5 + 1 has period 511",
@@ -1427,7 +1644,7 @@ def main() -> int:
         for name, text in STUBS.items():
             (tdp / name).write_text(text)
         (tdp / "message.hpp").write_text(MESSAGE_HEAD + m.group(0))
-        for src in (BASEBAND / "satellite_tx_gauss.hpp", BASEBAND / "satellite_tx_rrc.hpp",
+        for src in (BASEBAND / "satellite_tx_gauss.hpp", BASEBAND / "satellite_tx_rrc.hpp", BASEBAND / "satellite_tx_pass.hpp",
                     BASEBAND / "satellite_tx_points.hpp", COMMON / "sine_table_int8.hpp",
                     COMMON / "satellite_tx_types.hpp", BASEBAND / "proc_satellite_tx.cpp",
                     BASEBAND / "proc_satellite_tx.hpp"):

@@ -3,13 +3,38 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
-## Unreleased
+## v2.1 - 2026-12-25
 
-In progress:
+### Added
 
-- Continuous TX: sends frames back to back until Stop, up to 15 min, in the `CUSTOM` region only
-- Doppler that follows a LEO pass curve in continuous mode
-- Missing space between a label and its value on the main screen (`ShapeRRC 0.35`)
+- Continuous TX: Repeat 0 sends the frame back to back until STOP, for up to 15 minutes, in
+  the `CUSTOM` region only. The progress bar shows the time against the cap. The baseband
+  stops at 15 minutes on its own.
+- In continuous TX, Doppler follows the curve of a LEO pass, 60 - 900 s long (new `Pass`
+  row on the Data frame screen). The region check covers the carrier +- the Doppler value.
+
+### Fixed
+
+- Missing space between a label and its value on the main screen (`ShapeRRC 0.35`).
+- After STOP, the next TX could be refused for the rest of the planned airtime. A TX that
+  ends early is now charged with its real time on air.
+- If the baseband refuses a setup, the app stops the radio after 1 s instead of keeping
+  it on without a signal until the timeout.
+
+### Changed
+
+- Regions are stored with one band each, which saves 500 bytes. No region limit changed.
+
+### Removed
+
+To make room for continuous TX in the 40 kB app region:
+
+- PCM/PSK/PM (PM on a subcarrier) and its preset. PCM/PM on the carrier stays. A settings
+  file with PCM/PSK/PM loads the first preset.
+- The presets 8PSK 28k8 raw, 16APSK 38k4 raw and AX.25 BPSK 1200. Their modulations and
+  framing stay.
+- The elapsed and remaining time text during continuous TX. The progress bar shows it.
+- A frame counter that moves in continuous TX. The same frame repeats.
 
 ## v2.0.1 - 2026-12-21
 

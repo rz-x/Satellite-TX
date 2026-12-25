@@ -19,7 +19,6 @@ from band_check import load_table, tx_gain_cap_db
 
 REPO = Path(__file__).resolve().parent.parent
 HEADER = REPO / "firmware" / "application" / "external" / "satellite_tx" / "tx_regions.hpp"
-MAX_BANDS = 3
 NAME_LEN = 9  # 8 characters + NUL
 
 
@@ -59,15 +58,16 @@ def render(table: dict) -> str:
         "    uint32_t hi_khz;",
         "};",
         "",
+        "// One band per region (the generator refuses more); the order keeps",
+        "// the row at 32 bytes.",
         "struct Region {",
         f"    char name[{NAME_LEN}];",
-        f"    Band bands[{MAX_BANDS}];",
-        "    uint8_t band_count;",
-        "    uint32_t max_bw_hz;  // 0 = no class limit",
         "    uint8_t duty_pct;    // 0 = no duty-cycle limit",
-        "    bool lab;            // bench row: the RF amp is allowed here",
-        "    uint16_t max_tx_ms;  // one transmission; 0 = app cap (60 s)",
+        "    bool lab;            // bench row: the RF amp and continuous TX are allowed here",
         "    uint8_t gap_factor;  // silence >= gap_factor x airtime; 0 = none",
+        "    Band band;",
+        "    uint32_t max_bw_hz;  // 0 = no class limit",
+        "    uint16_t max_tx_ms;  // one transmission; 0 = app cap (60 s)",
         "    uint16_t min_gap_ms; // silence >= min_gap_ms; 0 = none",
         "    uint8_t tx_gain_cap_db;  // TX VGA gain cap",
         "};",
@@ -79,14 +79,13 @@ def render(table: dict) -> str:
     for r in regions:
         if len(r["id"]) >= NAME_LEN:
             raise SystemExit(f"region id '{r['id']}' is longer than {NAME_LEN - 1} characters")
-        if len(r["bands"]) > MAX_BANDS:
-            raise SystemExit(f"region '{r['id']}' has more than {MAX_BANDS} bands")
-        bands = ", ".join(f"{{{khz(b['lo_hz'])}u, {khz(b['hi_hz'])}u}}" for b in r["bands"])
+        if len(r["bands"]) != 1:
+            raise SystemExit(f"region '{r['id']}' needs exactly one band")
+        b = r["bands"][0]
         out.append(
-            f"    {{\"{r['id']}\", {{{bands}}}, {len(r['bands'])}, "
-            f"{r.get('max_bw_hz') or 0}u, {r.get('duty_pct') or 0}, "
-            f"{'true' if r.get('lab') else 'false'}, "
-            f"{r.get('max_tx_ms') or 0}, {r.get('gap_factor') or 0}, {r.get('min_gap_ms') or 0}, "
+            f"    {{\"{r['id']}\", {r.get('duty_pct') or 0}, {'true' if r.get('lab') else 'false'}, "
+            f"{r.get('gap_factor') or 0}, {{{khz(b['lo_hz'])}u, {khz(b['hi_hz'])}u}}, "
+            f"{r.get('max_bw_hz') or 0}u, {r.get('max_tx_ms') or 0}, {r.get('min_gap_ms') or 0}, "
             f"{tx_gain_cap_db(r, table['power_cap_mw_erp'])}}},"
         )
     out += [

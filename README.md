@@ -37,6 +37,8 @@ What you get:
 - a Data frame screen that changes the frame on purpose: bit errors on the channel bits,
   preamble, sync word, CRC, polarity, headers, and ten ready-made damage profiles
 - Doppler offset and drift on FSK, GFSK/GMSK, AFSK and PCM/PM
+- continuous TX for up to 15 minutes on a cable (`CUSTOM` only), with Doppler that follows
+  a whole LEO pass
 - region limits and a list of protected bands that no setting can switch off
 
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
@@ -45,8 +47,10 @@ measured yet. See [Limitations](#limitations).
 
 **Limitations:** the app and its modulator must fit in 40 kB of memory, so this version
 keeps the modulations and framings that satellites use most often. Removed for space:
-32APSK, pi/4-DQPSK, 4FSK, RRC 0.2 and 0.5, Gauss BT 0.3, CCSDS TC with BCH, AX100,
-Doppler on CW and frames per burst. They may come back if space allows.
+32APSK, pi/4-DQPSK, 4FSK, PCM/PSK/PM (PM on a subcarrier), RRC 0.2 and 0.5, Gauss BT 0.3,
+CCSDS TC with BCH, AX100, Doppler on CW, frames per burst, a frame counter that moves in
+continuous TX, and the presets 8PSK 28k8 raw, 16APSK 38k4 raw and AX.25 BPSK 1200. They
+may come back if space allows.
 
 ## Where the code is
 
@@ -74,8 +78,7 @@ rates; the Bitrate field offers each of them times the bits per symbol of the mo
 | AFSK (Bell 202) | 1200 Bd | none | 2 x (dev + 3400 Hz) |
 | BPSK, QPSK, DQPSK, OQPSK | 1000 - 100000 Bd (64000 with RRC) | half-cosine, RRC 0.35 | 3.2 x rate (half-cosine), 1.35 x rate (RRC) |
 | 8PSK, 16APSK, 16QAM | 1000 - 100000 Bd (38400 with RRC) | as above | as above |
-| PCM/PM (direct) | 1000 - 100000 Bd | none | 2 x (m + 1) x rate |
-| PCM/PSK/PM (subcarrier) | 1000 - 100000 Bd | subcarrier 2, 4, 8, 16 or 32 x rate, 300 kHz at most | 2 x (m + 1.2) x (subcarrier + rate) |
+| PCM/PM | 1000 - 100000 Bd | none | 2 x (m + 1) x rate |
 | CW | 5 - 50 Bd | none | 500 Hz |
 
 - FSK deviation is 100 Hz - 200 kHz, AFSK deviation 500 Hz - 10 kHz. The PM index m is
@@ -108,7 +111,8 @@ rates; the Bitrate field offers each of them times the bits per symbol of the mo
   channel bits.
 - After a Conv stream the encoder gets 8 zero bits and 7 bytes of 0x55, so a Viterbi
   decoder can finish the last bits of a single frame. Airtime includes this tail.
-- Repeat sends the frame 1 - 20 times back to back without a gap.
+- Repeat sends the frame 1 - 20 times back to back without a gap. Repeat 0 is continuous
+  TX, see [Continuous TX](#continuous-tx).
 
 ### Presets
 
@@ -119,14 +123,10 @@ The number in a preset name is the bit rate (`38k4` = 38400 bit/s).
 | BPSK 9600 CCSDS TM | BPSK 9600 Bd, RRC 0.35 | CCSDS TM, RS, randomizer |
 | QPSK 38k4 CCSDS RS+CC | QPSK 19200 Bd, RRC 0.35 | CCSDS TM, RS + Conv, randomizer |
 | OQPSK 19k2 CCSDS | OQPSK 9600 Bd, RRC 0.35 | CCSDS TM, RS, randomizer |
-| 8PSK 28k8 raw | 8PSK 9600 Bd, RRC 0.35 | Raw |
-| 16APSK 38k4 raw | 16APSK 9600 Bd, RRC 0.35 | Raw |
 | GMSK 9600 CCSDS | FSK, Gauss 0.5, 2400 Hz | CCSDS TM, RS, randomizer |
 | PCM/PM 2000 BPL | PCM/PM, m = 1.0, Bi-phase-L | CCSDS TM, RS, randomizer |
-| PCM/PSK/PM 2000 | PCM/PSK/PM, subcarrier 8 x rate, m = 1.0 | CCSDS TM, RS, randomizer |
 | AX.25 AFSK 1200 | AFSK, 3000 Hz | AX.25 |
 | AX.25 GFSK 9600 G3RUH | FSK, Gauss 0.5, 3000 Hz | AX.25, G3RUH |
-| AX.25 BPSK 1200 | BPSK, half-cosine | AX.25 |
 | BER PRBS-15 BPSK 9600 | BPSK, RRC 0.35 | PRBS-15 |
 | CW ID 20 Bd | CW | Morse |
 | Carrier 5 s | CW | Carrier |
@@ -143,12 +143,12 @@ screen holds the frame details.
 | Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz for work on a cable. A fresh install starts in `CUSTOM`. |
 | Preset | A complete setup from the table above |
 | Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
-| Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape, or the subcarrier (`Sub`) for PCM/PSK/PM. |
+| Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape. |
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
 | Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` and does nothing. |
 | Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
 | Payload | `Text`: up to 64 characters. `File`: the first 512 bytes of any file, sent as they are. |
-| Repeat | 1 - 20 times back to back |
+| Repeat | 1 - 20 times back to back. In `CUSTOM` also 0: continuous TX. |
 | Gain | TX VGA gain, limited by the region |
 | RF amp | Only in `CUSTOM`, off at every start |
 
@@ -156,7 +156,8 @@ screen holds the frame details.
   the frame.
 - The summary line shows the symbol rate behind the bit rate, the airtime, the occupied
   bandwidth and the repeat count, for example `19200 Bd 213ms bw 25k x2`. With Conv it
-  adds the data rate (half the bit rate) when the line has room.
+  adds the data rate (half the bit rate) when the line has room. In continuous TX it reads
+  `CONT` instead of the airtime.
 - The arrow keys move by rows: up and down go to the row above or below, left and right
   to the field before or after in reading order. Left or up on Region goes to the back
   button.
@@ -168,15 +169,38 @@ frequency is on the list of protected bands (GNSS, aeronautical, distress, satel
 segments). Those stay blocked in every region. With Doppler on, both tags look at the
 whole span the carrier covers during the burst, not only at the frequency field.
 
+### Continuous TX
+
+Set Repeat to 0 to send the frame back to back until you press STOP, for up to 15
+minutes. This is meant for the bench: long recordings, receivers that need time to lock,
+and a whole Doppler pass.
+
+- Only in `CUSTOM`. In the other regions Repeat starts at 1, and their airtime and duty
+  limits stay as they are. Changing the region during continuous TX stops it.
+- Repeat 0 is never saved. The next start of the app is back on 1.
+- The same frame goes out every time; the frame counter does not move.
+- The progress bar shows the time against the 15-minute cap. At the cap the TX stops with
+  `TX stopped: 15 min cap`. The baseband has its own 15-minute stop, and the app stops the
+  radio half a second later if the baseband does not report.
+- The RF amp rules do not change.
+
+With Doppler on (FSK, GFSK/GMSK, AFSK and PM), continuous TX does not use a fixed drift. The
+Drift row becomes `Pass`, 60 - 900 s, and the carrier follows the Doppler curve of a LEO
+pass of that length: it starts at +95 % of the Doppler value, crosses 0 in the middle, ends
+at -95 % and stays there if the TX goes on. The curve is
+f(t) = -f_max (t - t_c) / sqrt((t - t_c)^2 + tau^2), with tau set for the 95 % ends. The
+phase stays continuous. The region check covers the carrier +- the Doppler value before
+TX starts.
+
 ## Data frame
 
 The Data frame screen controls how the bit stream is built before modulation. The
 defaults always give a valid, standard frame for the framing on the main screen. Every
 change is deliberate, and its colour says how far it moves the frame from the standard.
 
-- Up and down pick a row. Left, right or the encoder change the value. On the Doppler and
-  Drift rows left and right take big steps (1 kHz, 100 Hz/s) and the encoder small ones
-  (100 Hz, 10 Hz/s). OK opens the keyboard on text rows (sync word, callsigns).
+- Up and down pick a row. Left, right or the encoder change the value. On the Doppler,
+  Drift and Pass rows left and right take big steps (1 kHz, 100 Hz/s, 100 s) and the
+  encoder small ones (100 Hz, 10 Hz/s, 10 s). OK opens the keyboard on text rows (sync word, callsigns).
 - Rows that do not apply to the framing are not shown. When there are more rows than
   lines (CCSDS with N bits), the list scrolls with the selection.
 - The bottom lines show the burst size against the 4096-bit buffer, the state of the
@@ -209,7 +233,8 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | Scrambler | None, CCSDS, G3RUH | default: the framing's own |
 | Line code | NRZ-L, NRZ-M, Bi-phase | link setting, part of the presets, not coloured |
 | Doppler | off, -50.0 to +50.0 kHz, step 0.1 kHz | carrier offset at the start of the burst; below a separator line, as it is a channel effect, not part of the frame; FSK, GFSK/GMSK, AFSK and PM only |
-| Drift | -2000 to +2000 Hz/s, step 10 Hz/s | how fast the offset moves during the burst |
+| Drift | -2000 to +2000 Hz/s, step 10 Hz/s | how fast the offset moves during the burst; not in continuous TX |
+| Pass | 60 - 900 s, step 10 s | continuous TX only: the length of the LEO pass; Doppler is then its peak |
 
 Order of the stream: preamble, then header, payload and CRC, then bit order, then RS,
 then the scrambler, then sync word and the line format (HDLC for AX.25). Bit order works on the frame bytes including the
@@ -233,7 +258,8 @@ keep. CW and the linear modulations (BPSK, QPSK, OQPSK, 8PSK, 16APSK, 16QAM) hav
 Doppler in this version: the rows and the `LEO Doppler` profile are hidden
 there, and a value set earlier is not sent. Each TX starts at the Doppler offset and moves by the drift;
 repeats carry on the drift. A burst is at most 60 s, so it shows only a slice of a pass:
-a constant offset and a straight-line drift. The full S-curve of a pass is not simulated.
+a constant offset and a straight-line drift. For the whole S-curve of a pass use
+[Continuous TX](#continuous-tx).
 Offset and drift are both 0 (off) on a fresh install, after `Defaults`, after a framing
 change and with a settings file from before Doppler.
 
@@ -277,12 +303,14 @@ The Data frame rows are saved with the other settings in `tx_satellite`, except 
 ones: bit errors, the wrong CRC and an inverted standard sync word are never written, so
 after a restart the frame is valid again. A profile name is kept only if it has no red
 setting (`Standard`, `Polarity flip` and `LEO Doppler`); after any other profile the next
-start shows `Standard`. Doppler and drift are saved. Values read from the file are range
+start shows `Standard`. Doppler, drift and the pass length are saved. Values read from the file are range
 checked.
 
 The bit rate is saved as `bitrate`. A file from before it has only `rate` (the symbol
 rate) and the old modulation numbers; both are converted when the app starts. A file that
-had pi/4-DQPSK, 32APSK, 4FSK, CCSDS TC or AX100 selected starts with the first preset.
+had pi/4-DQPSK, 32APSK, 4FSK, PCM/PSK/PM, CCSDS TC or AX100 selected starts with the first
+preset. A file saved on one of the removed presets keeps its fields, and the preset line
+shows `Custom` or the preset they match.
 A saved Gauss BT 0.3 loads as Gauss BT 0.5, and a saved RRC 0.2 or 0.5 as RRC 0.35.
 
 ## Limitations
@@ -301,7 +329,9 @@ and some things are cut back because of them:
 - Doppler works on FSK, GFSK/GMSK, AFSK and PM. CW, PSK, APSK and QAM do not get
   Doppler in this version: rotating them after the RRC filter is more than the M4 can do in
   real time.
-- A burst lasts seconds at most, so Doppler shows a slice of a pass, not the whole curve.
+- A burst is 60 s at most, so it shows a slice of a pass. The whole pass needs continuous
+  TX, which runs only in `CUSTOM`, for 15 minutes at most, and repeats one frame without
+  moving its counter.
 - 16APSK and 16QAM are limited in accuracy by the 8-bit DAC.
 - Gaussian shapes are offered only below their rate cap. Lower the bit rate first to see
   them.
@@ -310,6 +340,8 @@ and some things are cut back because of them:
 - Not everything fits in the 40 kB. This version keeps the most common modulations,
   shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
+- PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the
+  carrier stays.
 
 This is a development project and bugs are expected. If you find one, please open an [issue](https://github.com/rz-x/Satellite-TX/issues)
 with the firmware version, the preset or the settings you used, and what

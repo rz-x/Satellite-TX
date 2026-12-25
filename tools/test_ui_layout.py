@@ -150,6 +150,13 @@ def main() -> int:
 
     rs = screens["main"]
     widths = {name: w // FONT_W for name, _, _, w, _ in rs}
+    # a label and the field after it keep one character apart ("ShapeRRC 0.35")
+    for name, x, y, w, h in rs:
+        if not (name.startswith("label") or name.endswith("_label")):
+            continue
+        after = [bx for b, bx, by, bw, bh in rs if by == y and bx >= x + w and b != name]
+        if after:
+            check(f"main: {name} has a space before the next field", min(after) - (x + w) >= FONT_W)
 
     def strings(array: str, text: str = source) -> list[str]:
         m = re.search(rf"{array}\[[^\]]*\] = \{{(.*?)\}};", text, re.S)
@@ -262,7 +269,15 @@ def main() -> int:
     table = source[source.index("modulation_table[modulation_count] = {"):source.index("};", source.index("modulation_table[modulation_count] = {"))]
     mods = mods[:table.count('{"')]
     check(f"modulation table has modulation_count = {count} entries", table.count('{"') == count)
-    check("pi/4-DQPSK, 32APSK and 4FSK are gone", "pi/4" not in table and "32APSK" not in table and "4FSK" not in table)
+    check("pi/4-DQPSK, 32APSK, 4FSK and PCM/PSK/PM are gone",
+          "pi/4" not in table and "32APSK" not in table and "4FSK" not in table and '"PCM/PSK/PM"' not in table)
+    check("PCM/PSK/PM keeps its slot (saved index 11)", [m for m, _ in mods][11] == "" and [m for m, _ in mods][10] == "PCM/PM")
+    preset_part = source[source.index("presets[preset_count] = {"):source.index("};", source.index("presets[preset_count] = {"))]
+    check("the 3 removed presets are gone",
+          all(p not in preset_part for p in ("8PSK 28k8 raw", "16APSK 38k4 raw", "AX.25 BPSK 1200", "PCM/PSK/PM")))
+    check(f"preset_count = {preset_part.count('{"')} presets",
+          int(re.search(r"preset_count = (\d+);", header).group(1)) == preset_part.count('{"'))
+    check("no subcarrier left in the app", "subcarrier" not in source and "subcarrier" not in header)
     check("the removed slot is not offered", "if (modulation_table[i].name[0]) add(" in source)
     bps = {"FSK": 1, "AFSK": 1, "BPSK": 1, "QPSK": 2, "OQPSK": 2, "PSK8": 3, "APSK16": 4, "QAM16": 4, "PM": 1, "CW": 1}
     alias = {"FSK": ("GMSK", "GFSK", "FSK"), "CW": ("CW", "Carrier")}
@@ -310,14 +325,39 @@ def main() -> int:
     check("LEO Doppler is skipped where Doppler is not available", "profile_doppler) && !can_doppler()" in applies)
     rows_fn = body_of(source, "uint8_t SatelliteTxView::frame_rows(Row* rows) const")
     check("the Doppler rows show only where Doppler is available",
-          re.search(r"case Row::Doppler:\s*case Row::Drift:\s*on = can_doppler\(\);", rows_fn) is not None)
+          re.search(r"case Row::Doppler:\s*on = can_doppler\(\);", rows_fn) is not None
+          and re.search(r"case Row::Drift:\s*case Row::Pass:\s*on = can_doppler\(\) && continuous\(\) == \(r == Row::Pass\);",
+                        rows_fn) is not None)
     can = body_of(source, "bool SatelliteTxView::can_doppler() const")
     types = (APP.parent.parent.parent / "common" / "satellite_tx_types.hpp").read_text(encoding="utf-8")
     mask = re.search(r"doppler_mods = (.*?);", types, re.S).group(1)
     check("Doppler on FSK, AFSK and PM only",
           "doppler_mods >>" in can and sorted(re.findall(r"Mod::(\w+)", mask)) == ["AFSK", "FSK", "PM"])
     tx = body_of(source, "void SatelliteTxView::start_tx()")
-    check("Doppler goes out only when the link allows it", tx.count("l.doppler ?") == 2)
+    check("Doppler goes out only when the link allows it",
+          tx.count("l.doppler ?") == 1 and "l.doppler && !cont ?" in tx and "l.doppler && cont ? pass_setting" in tx)
+    # continuous TX: CUSTOM only, never saved, capped, and the guard checks the whole pass
+    check("continuous needs Repeat 0 and a lab region",
+          "return !repeat_setting && lab_region();" in body_of(source, "bool SatelliteTxView::continuous() const"))
+    check("Repeat 0 is offered only in a lab region",
+          "field_repeat.set_range(!lab_region(), 20);" in body_of(source, "void SatelliteTxView::update_gain_range()"))
+    check("continuous is not saved", "if (!repeat_setting) repeat_setting = 1;" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
+    check("continuous is timed and charged as the 15 min cap",
+          "cont ? guard::continuous_cap_ms :" in tx and "guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont)" in tx)
+    check("the pass is swept from -peak to +peak",
+          "pass ? -offset : offset, pass ? 2 * offset" in body_of(source, "guard::Sweep SatelliteTxView::sweep("))
+    check("continuous: the bar shows the seconds against the 15 min cap",
+          "if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);" in body_of(source, "void SatelliteTxView::check_tx_timeout()")
+          and "cont ? ::satellite_tx::max_continuous_s :" in tx)
+    check("an early end gives back the time not sent",
+          "account_.end(chTimeNow());" in body_of(source, "void SatelliteTxView::stop_tx()"))
+    timeout_fn = body_of(source, "void SatelliteTxView::check_tx_timeout()")
+    check("no answer from the baseband within a second stops the TX",
+          "guard::tx_unanswered(now, tx_start_ms, tx_answered)" in timeout_fn and "TX stopped: baseband refused" in timeout_fn
+          and "tx_answered = true;" in body_of(source, "void SatelliteTxView::on_tx_progress(")
+          and "tx_answered = false;" in tx)
+    check("continuous: the cap ends it with its own message",
+          'status("TX stopped: 15 min cap")' in body_of(source, "void SatelliteTxView::on_tx_progress("))
     check("the guard sweep follows the same rule", body_of(source, "guard::Sweep SatelliteTxView::sweep(").count("l.doppler ?") == 2)
     # profiles are the standard frame plus damage: identity stays, Doppler is 0 unless set
     profile = body_of(source, "void SatelliteTxView::apply_profile(uint32_t index)")

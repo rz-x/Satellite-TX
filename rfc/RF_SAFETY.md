@@ -52,11 +52,15 @@ shows the rows that are enabled there.
   formula holds at least 99 % of the power; `tools/test_proc_satellite_tx.py` measures this
   on the modulator output.
 - Airtime counts the coded bits (Conv and its flush tail, Bi-phase), every repeat and the
-  RRC tail. The baseband refuses a burst over 60 s on its own as well.
+  RRC tail. The baseband refuses a burst over 60 s on its own as well. Continuous TX is
+  the one exception, see below.
 - The guard gets the 99 % bandwidth. For RRC the -40 dBc span is wider (about 2.2 x the
   symbol rate at alpha 0.35), so keep a margin to the band edge.
 - A region change during a burst stops it. If the baseband's end message is lost, the app
-  stops the radio 500 ms after the planned airtime.
+  stops the radio 500 ms after the planned airtime. If the baseband does not confirm the
+  setup within 1 s (it refused it), the app stops the radio at once.
+- A TX that ends early (STOP, a region change) is charged with its real time on air, for
+  the hourly budget and for the silence after it.
 - The silent period after a US433 or CA433 burst applies after a switch to any region.
 - Rate limits, in the app and again in the baseband: at most 100000 Bd for the PSK, APSK,
   QAM and PM modulations and 200000 Bd for FSK, only 1200 Bd for AFSK, 5 - 50 Bd for CW.
@@ -68,6 +72,10 @@ shows the rows that are enabled there.
   region bands and the protected bands. A bandwidth class counts the span as well. The
   baseband refuses an offset or drift outside these limits, and Doppler on CW or a
   linear modulation.
+- In continuous TX the Doppler follows a LEO pass between +95 % and -95 % of the Doppler
+  value. The guard checks the carrier +- the full Doppler value, plus the occupied
+  bandwidth, before TX starts. The baseband refuses a drift in continuous TX and a pass
+  shorter than 60 s or longer than 900 s.
 - The baseband must finish each sample in time (2.28 MS/s, 200 MHz M4). RRC and Gauss
   shaping therefore cap the symbol rate below the general limit (README, What it sends);
   app and baseband apply the same rule.
@@ -76,6 +84,11 @@ shows the rows that are enabled there.
   antenna. Gain starts at 0 and the RF amp is off at every start, whatever was saved.
 - TX gain cap per region; the RF amp works only in `CUSTOM`.
 - 60 s per transmission at most, 1 s in `US433` and `CA433`.
+- Continuous TX (Repeat 0) only in `CUSTOM`, 15 minutes at most. The app offers Repeat 0
+  only there and the guard refuses it in every other region. The baseband counts the
+  samples and stops at 15 minutes on its own; the app stops the radio 500 ms after that if
+  the end message is lost. Repeat 0 is never saved, so a restart is back on 1. A region
+  change stops the TX.
 - Duty cycle per hour and silence after a burst, where the region asks for them. The count
   starts again when the app is restarted.
 
