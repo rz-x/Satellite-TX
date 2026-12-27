@@ -21,7 +21,8 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
 ### Verified
 
-On a HackRF One r9 with a PortaPack, received with an RTL-SDR and decoded with RFCore:
+On a HackRF One r9 with a PortaPack, received with an RTL-SDR. Decoded with RFCore, except
+QPSK and OQPSK: those were checked with a separate receiver that knows the sent data.
 
 - `Weak sync` with G3RUH: 10 of 10 frames decoded (v2.2: 0 of 10).
 - QPSK 38k4 RS+CC and OQPSK 19k2, Repeat 10: one preamble, then 10 sync words 2072 bits
