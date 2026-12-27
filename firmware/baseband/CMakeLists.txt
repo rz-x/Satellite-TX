@@ -311,6 +311,10 @@ include_directories(. ${INCDIR})
 set(BASEBAND_IMAGES)
 set(BASEBAND_EXTERNAL_IMAGES)
 
+# PNFM (nfm_audio) is stored uncompressed and acts as the shared LZ4 dictionary
+# for all other internal M4 baseband images (must match core_control.cpp::m4_init).
+set(LZ4_DICTIONARY_TAG PNFM)
+
 # An optional third argument supplies a replacement list of shared objects.
 macro(DeclareTargets chunk_tag name)
 	project("baseband_${name}")
@@ -336,14 +340,24 @@ macro(DeclareTargets chunk_tag name)
 
 	if(add_to_firmware)
 
-		add_custom_command(
-			OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
-			COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
-			COMMAND ${LZ4} ${LZ4_FLAGS} ${chunk_tag}.bin ${PROJECT_NAME}.lz4
-			COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
-			DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
-			VERBATIM
-		)
+		if("${chunk_tag}" STREQUAL "${LZ4_DICTIONARY_TAG}")
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${MAKE_IMAGE_CHUNK} --raw ${chunk_tag}.bin ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		else()
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${LZ4} ${LZ4_FLAGS} -D ${LZ4_DICTIONARY_TAG}.bin ${chunk_tag}.bin ${PROJECT_NAME}.lz4
+				COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${LZ4_DICTIONARY_TAG}.bin ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		endif()
 
 		set(BASEBAND_IMAGES ${BASEBAND_IMAGES} ${PROJECT_NAME}.img)
 
@@ -413,13 +427,6 @@ set(MODE_CPPSRC
 	proc_sonde.cpp
 )
 DeclareTargets(PSON sonde)
-
-### FSK RX
-
-set(MODE_CPPSRC
-	proc_fsk_rx.cpp
-)
-DeclareTargets(PFSR fskrx)
 
 ### FSK TX
 
@@ -588,6 +595,13 @@ if(FLASH_TIER GREATER_EQUAL 2)
 	set(add_to_firmware FALSE)
 endif()
 
+
+### FSK RX
+
+set(MODE_CPPSRC
+	proc_fsk_rx.cpp
+)
+DeclareTargets(PFSR fskrx)
 
 ### VOR TX
 
@@ -975,6 +989,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PCHT subghz_chat)
 
+### Meteor LRPT Rx
+
+set(MODE_CPPSRC
+	proc_lrpt_rx.cpp
+	lrpt_demod.cpp
+)
+DeclareTargets(PLRP lrpt_rx)
+
 ### GSM RX
 
 if(NOT BOARD STREQUAL "PRALINE")
@@ -1018,6 +1040,68 @@ set(MODE_CPPSRC
 	umts_dsp.cpp
 )
 DeclareTargets(PUMT umts_rx)
+
+### Wi-Fi 802.11b RX
+
+set(MODE_CPPSRC
+	proc_wifi_rx.cpp
+	wifi_dsp.cpp
+)
+DeclareTargets(PWIF wifi_rx)
+
+### Analog FPV video RX
+#
+# External app image (fpv_rx). The decoder is fpv_video.hpp, which also builds on a PC.
+
+set(MODE_CPPSRC
+	proc_fpv_rx.cpp
+)
+DeclareTargets(PFPV fpv_rx)
+
+### Wi-Fi 802.11b TX
+
+set(MODE_CPPSRC
+	proc_wifi_tx.cpp
+)
+DeclareTargets(PWFT wifi_tx)
+
+### ANT+ RX
+
+set(MODE_CPPSRC
+	proc_antplus_rx.cpp
+	antplus_dsp.cpp
+)
+DeclareTargets(PANT antplus_rx)
+
+### ANT+ TX
+
+set(MODE_CPPSRC
+	proc_antplus_tx.cpp
+)
+DeclareTargets(PANX antplus_tx)
+
+### PAL / NTSC TV TX
+
+set(MODE_FLAGS "-O3 -falign-functions=2 -fmerge-all-constants")
+
+set(MODE_CPPSRC
+	proc_tv_tx.cpp
+)
+DeclareTargets(PTVX tv_tx)
+
+### TEMPEST Monitor RX
+
+set(MODE_CPPSRC
+	proc_tempest_rx.cpp
+)
+DeclareTargets(PTMP tempest_rx)
+
+### GPS L1 C/A Real-Time TX
+
+set(MODE_CPPSRC
+	proc_gps_tx.cpp
+)
+DeclareTargets(PGTX gps_tx)
 
 set(MODE_FLAGS "-O3")
 

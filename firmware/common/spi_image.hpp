@@ -149,6 +149,15 @@ constexpr image_tag_t image_tag_lte_rx{'P', 'L', 'T', 'E'};
 constexpr image_tag_t image_tag_iridium_rx{'P', 'I', 'R', 'A'};
 constexpr image_tag_t image_tag_nr_rx{'P', 'N', 'R', '5'};
 constexpr image_tag_t image_tag_umts_rx{'P', 'U', 'M', 'T'};
+constexpr image_tag_t image_tag_wifi_rx{'P', 'W', 'I', 'F'};
+constexpr image_tag_t image_tag_wifi_tx{'P', 'W', 'F', 'T'};
+constexpr image_tag_t image_tag_antplus_rx{'P', 'A', 'N', 'T'};
+constexpr image_tag_t image_tag_antplus_tx{'P', 'A', 'N', 'X'};
+constexpr image_tag_t image_tag_tv_tx{'P', 'T', 'V', 'X'};
+constexpr image_tag_t image_tag_tempest_rx{'P', 'T', 'M', 'P'};
+constexpr image_tag_t image_tag_gps_tx{'P', 'G', 'T', 'X'};
+constexpr image_tag_t image_tag_lrpt_rx{'P', 'L', 'R', 'P'};
+constexpr image_tag_t image_tag_fpv_rx{'P', 'F', 'P', 'V'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
 
@@ -159,7 +168,7 @@ constexpr image_tag_t image_tag_signal_hunter{'H', 'U', 'N', 'T'};
 struct chunk_t {
     const image_tag_t tag;
     const uint32_t length;
-    const uint32_t compressed_data_size;
+    const uint32_t data_size;
     const uint8_t data[];
 
     const chunk_t* next() const {

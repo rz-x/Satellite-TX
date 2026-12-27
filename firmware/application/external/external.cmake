@@ -7,6 +7,10 @@ set(EXTCPPSRC
 	external/calculator/main.cpp
 	external/calculator/ui_calculator.cpp
 
+	#calendar
+	external/calendar/main.cpp
+	external/calendar/ui_calendar.cpp
+
 	#font_viewer 8 byte?!
 	external/font_viewer/main.cpp
 	external/font_viewer/ui_font_viewer.cpp
@@ -362,8 +366,8 @@ set(EXTCPPSRC
 	external/satellite_tx/satcore.cpp
 
 	#fpv_detect
-	external/fpv_detect/main.cpp
-	external/fpv_detect/ui_fpv_detect.cpp
+	#external/fpv_detect/main.cpp
+	#external/fpv_detect/ui_fpv_detect.cpp
 
 	#p25_tx
 	external/p25_tx/main.cpp
@@ -492,11 +496,55 @@ set(EXTCPPSRC
 	#umts_rx
 	external/umts_rx/main.cpp
 	external/umts_rx/ui_umts_rx.cpp
+
+	#wifi_rx
+	external/wifi_rx/main.cpp
+	external/wifi_rx/ui_wifi_rx.cpp
+
+	#fpv_rx
+	external/fpv_rx/main.cpp
+	external/fpv_rx/ui_fpv_rx.cpp
+
+	#antplus_rx
+	external/antplus_rx/main.cpp
+	external/antplus_rx/ui_antplus_rx.cpp
+
+	#ehs_rx
+	external/ehs_rx/main.cpp
+	external/ehs_rx/ehs_decoder.cpp
+	external/ehs_rx/ui_ehs_rx.cpp
+
+	#wifi_tx
+	external/wifi_tx/main.cpp
+	external/wifi_tx/ui_wifi_tx.cpp
+
+	#antplus_tx
+	external/antplus_tx/main.cpp
+	external/antplus_tx/ui_antplus_tx.cpp
+
+	#tv_tx
+	external/tv_tx/main.cpp
+	external/tv_tx/ui_tv_tx.cpp
+
+	#tempest_rx
+	external/tempest_rx/main.cpp
+	external/tempest_rx/ui_tempest_rx.cpp
+
+	#gps_tx
+	external/gps_tx/main.cpp
+	external/gps_tx/ui_gps_tx.cpp
+	
+	#lrpt_rx
+	external/lrpt_rx/main.cpp
+	external/lrpt_rx/ui_lrpt_rx.cpp
+	external/lrpt_rx/lrpt_decoder.cpp
+	external/lrpt_rx/lrpt_deinterleaver.cpp
 )
 
 set(EXTAPPLIST
 	afsk_rx
 	calculator
+	calendar
 	font_viewer
 	blespam
 	analogtv
@@ -556,7 +604,7 @@ set(EXTAPPLIST
 	gfxeq
 	waterfall_designer
 	detector_rx
-	fpv_detect
+	#fpv_detect
 	spaceinv
 	blackjack
 	battleship
@@ -601,6 +649,7 @@ set(EXTAPPLIST
   	rds_rx
 	wmbus_rx
 	vdl2_rx
+	lrpt_rx
 	subghz_chat
 	fileshare
 	horus_rx
@@ -610,6 +659,15 @@ set(EXTAPPLIST
 	iridium_rx
 	nr_rx
 	umts_rx
+	wifi_rx
+	fpv_rx
+	antplus_rx
+	ehs_rx
+	wifi_tx
+	antplus_tx
+	tv_tx
+	tempest_rx
+	gps_tx
 )
 
 
@@ -617,9 +675,8 @@ set(EXTAPPLIST
 if(NOT BOARD STREQUAL "PRALINE")
 	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
 endif()
-
 # External apps are linked into application.elf and sorted into their own regions by
-# section name (see external_tier*.ld). GCC's interprocedural passes can give an app
+# section name (see external.ld). GCC's interprocedural passes can give an app
 # private clones of library functions (.constprop, .isra, .part) whose section names do
 # not carry the app's namespace, so they would be linked into the main firmware instead
 # of the app. Disabling these passes for the app sources keeps that code in the apps.
@@ -644,6 +701,23 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/nr_rx/ui_nr_rx.cpp
 		external/umts_rx/main.cpp
 		external/umts_rx/ui_umts_rx.cpp
+		external/wifi_rx/main.cpp
+		external/wifi_rx/ui_wifi_rx.cpp
+		external/antplus_rx/main.cpp
+		external/antplus_rx/ui_antplus_rx.cpp
+		external/ehs_rx/main.cpp
+		external/ehs_rx/ehs_decoder.cpp
+		external/ehs_rx/ui_ehs_rx.cpp
+		external/wifi_tx/main.cpp
+		external/wifi_tx/ui_wifi_tx.cpp
+		external/antplus_tx/main.cpp
+		external/antplus_tx/ui_antplus_tx.cpp
+		external/tv_tx/main.cpp
+		external/tv_tx/ui_tv_tx.cpp
+		external/tempest_rx/main.cpp
+		external/tempest_rx/ui_tempest_rx.cpp
+		external/gps_tx/main.cpp
+		external/gps_tx/ui_gps_tx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

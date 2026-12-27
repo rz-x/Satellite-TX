@@ -49,6 +49,8 @@
 #include "iridium_defs.hpp"
 #include "nr_defs.hpp"
 #include "umts_defs.hpp"
+#include "wifi_defs.hpp"
+#include "antplus_defs.hpp"
 #include "satellite_tx_types.hpp"
 
 #include "utility.hpp"
@@ -215,7 +217,24 @@ class Message {
         UmtsRxConfigure = 150,
         UmtsCell = 151,
         UmtsTelemetry = 152,
-        SatelliteTxConfigure = 153,
+        WifiRxConfigure = 153,
+        WifiBeacon = 154,
+        AntPlusRxConfigure = 155,
+        AntPlusPacket = 156,
+        WifiTxConfigure = 157,
+        AntPlusTxConfigure = 158,
+        TvTxConfigure = 159,
+        TvTxLine = 160,
+        TempestConfigure = 161,
+        TempestSliceReq = 162,
+        GpsTxConfigure = 163,
+        GpsTxSvData = 164,
+        GpsTxStatus = 165,
+        LrptRxStatus = 166,
+        LrptRxFrame = 167,
+        LrptRxBlock = 168,
+        FpvRx = 169,
+        SatelliteTxConfigure = 170,
         MAX
     };
 
@@ -1489,16 +1508,19 @@ class SSTVConfigureMessage : public Message {
     constexpr SSTVConfigureMessage(
         const uint8_t vis_code,
         const uint32_t pixel_duration,
-        const uint8_t modulation)
+        const uint8_t modulation,
+        const uint32_t deviation_hz = 5000)
         : Message{ID::SSTVConfigure},
           vis_code(vis_code),
           pixel_duration(pixel_duration),
-          modulation(modulation) {
+          modulation(modulation),
+          deviation_hz(deviation_hz) {
     }
 
     const uint8_t vis_code;
     const uint32_t pixel_duration;
     const uint8_t modulation;  // sstv::sstv_modulation
+    const uint32_t deviation_hz;
 };
 
 class SSTVRXConfigureMessage : public Message {
@@ -2424,6 +2446,49 @@ struct SubGhzChatPacketMessage : public Message {
     uint8_t data[MAX_LENGTH]{};
 };
 
+namespace lrpt {
+struct Shared;
+}
+
+// Meteor-M LRPT (lrpt_rx), 4 times a second. shared is the M4 buffer the frames and the
+// constellation are in; it stays valid until the baseband is shut down.
+struct LrptRxStatusMessage : public Message {
+    static constexpr uint8_t FLAG_CARRIER = 1;
+    static constexpr uint8_t FLAG_CODE = 2;
+    static constexpr uint8_t FLAG_SYNC = 4;
+    static constexpr uint8_t FLAG_MARKER = 8;
+
+    constexpr LrptRxStatusMessage()
+        : Message{ID::LrptRxStatus} {}
+
+    lrpt::Shared* shared{nullptr};
+    int32_t offset_hz{0};
+    uint32_t frames{0};    // CADUs found
+    uint32_t overruns{0};  // dropped, no free slot
+    uint32_t late{0};      // 80k: deinterleaved blocks not ready in time, decoded as erasures
+    uint32_t lost{0};      // 80k: blocks the M0 had not written yet, lost
+    uint16_t ber_permille{0};
+    uint8_t flags{0};
+    uint8_t mode{0};  // lrpt::Mode running
+};
+
+// 80k: an input block is in shared->in, for the M0 to write to the card.
+struct LrptRxBlockMessage : public Message {
+    constexpr LrptRxBlockMessage(lrpt::Shared* shared)
+        : Message{ID::LrptRxBlock}, shared{shared} {}
+
+    lrpt::Shared* shared;
+};
+
+// A CADU is in shared->frames[slot]; the M0 clears shared->busy[slot] when done with it.
+struct LrptRxFrameMessage : public Message {
+    constexpr LrptRxFrameMessage(lrpt::Shared* shared, uint8_t slot)
+        : Message{ID::LrptRxFrame}, shared{shared}, slot{slot} {}
+
+    lrpt::Shared* shared;
+    uint8_t slot;
+};
+
 struct TetraBurstMessage : public Message {
     constexpr TetraBurstMessage(
         const uint8_t* bits,
@@ -3002,4 +3067,217 @@ struct UmtsTelemetryMessage : public Message {
     int8_t snr_db;
     bool signal_present;
 };
+
+struct WifiRxConfigureMessage : public Message {
+    constexpr WifiRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        uint8_t rx_channel = 1u,
+        bool reset_sync = true)
+        : Message(Message::ID::WifiRxConfigure),
+          tune_gen(tune_gen),
+          rx_channel(rx_channel),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    uint8_t rx_channel;
+    bool reset_sync;
+};
+
+struct WifiBeaconMessage : public Message {
+    constexpr WifiBeaconMessage(
+        const wifi::BeaconPacket& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::WifiBeacon),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    wifi::BeaconPacket pkt;
+    uint16_t tune_gen;
+};
+
+struct AntPlusRxConfigureMessage : public Message {
+    constexpr AntPlusRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::AntPlusRxConfigure),
+          tune_gen(tune_gen),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    bool reset_sync;
+};
+
+struct AntPlusPacketMessage : public Message {
+    constexpr AntPlusPacketMessage(
+        const antplus::Packet& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::AntPlusPacket),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    antplus::Packet pkt;
+    uint16_t tune_gen;
+};
+
+struct WifiTxConfigureMessage : public Message {
+    constexpr WifiTxConfigureMessage()
+        : Message(Message::ID::WifiTxConfigure) {}
+
+    char ssid[33]{};
+    uint8_t bssid[6]{};
+    uint8_t ssid_len{0u};
+    uint8_t channel{1u};
+    wifi::Security security{wifi::Security::Wpa2Psk};
+    bool tx_enable{false};
+};
+
+struct AntPlusTxConfigureMessage : public Message {
+    constexpr AntPlusTxConfigureMessage()
+        : Message(Message::ID::AntPlusTxConfigure) {}
+
+    uint16_t device_id{12345u};
+    uint16_t mfr_id{1u};
+    uint16_t val1{72u};
+    uint16_t val2{85u};
+    int16_t temp_x10{220};
+    uint8_t device_type{antplus::kDevHrm};
+    uint8_t battery_pct{85u};
+    bool tx_enable{false};
+};
+
+struct TvTxConfigureMessage : public Message {
+    constexpr TvTxConfigureMessage()
+        : Message(Message::ID::TvTxConfigure) {}
+
+    uint8_t standard{0u};
+    uint8_t color_mode{1u};
+    uint8_t test_bars{1u};
+    bool tx_enable{false};
+};
+
+struct TvTxLineMessage : public Message {
+    constexpr TvTxLineMessage()
+        : Message(Message::ID::TvTxLine) {}
+
+    uint8_t row{0u};
+    uint8_t has_uv{0u};
+};
+
+struct TempestConfigureMessage : public Message {
+    constexpr TempestConfigureMessage()
+        : Message(Message::ID::TempestConfigure) {}
+
+    uint32_t x_step{0u};
+    uint32_t y_line_step{0u};
+    uint8_t avg_shift{2u};
+    uint8_t x_shift{0u};
+    uint8_t y_shift{0u};
+    bool invert{false};
+    bool clear_fb{false};
+    bool reset_scan{false};
+};
+
+struct TempestSliceReqMessage : public Message {
+    constexpr TempestSliceReqMessage()
+        : Message(Message::ID::TempestSliceReq) {}
+
+    uint8_t slice_idx{0u};
+};
+
+struct GpsTxSvPayload {
+    int32_t m0_sc;
+    int32_t omega0_sc;
+    int32_t i0_sc;
+    uint32_t sf_words[5][10];
+    uint8_t prn;
+    uint8_t pad[3];
+};
+
+struct GpsTxConfigureMessage : public Message {
+    constexpr GpsTxConfigureMessage()
+        : Message(Message::ID::GpsTxConfigure) {}
+
+    int64_t user_x_mm{0};
+    int64_t user_y_mm{0};
+    int64_t user_z_mm{0};
+    uint8_t num_svs{5u};
+    bool tx_enable{false};
+};
+
+struct GpsTxSvDataMessage : public Message {
+    constexpr GpsTxSvDataMessage()
+        : Message(Message::ID::GpsTxSvData) {}
+
+    uint8_t sv_idx{0u};
+};
+
+struct GpsTxStatusMessage : public Message {
+    constexpr GpsTxStatusMessage()
+        : Message(Message::ID::GpsTxStatus) {}
+
+    uint32_t tow_s{0u};
+    int16_t doppler_hz[5]{};
+    uint8_t active_svs{0u};
+    uint8_t sf_num{1u};
+};
+
+// Analog FPV video (external app fpv_rx). One id for both directions: each core
+// only ever receives the other's kind.
+
+// M0 -> M4
+class FpvRxConfigureMessage : public Message {
+   public:
+    constexpr FpvRxConfigureMessage(uint8_t polarity = 0, uint8_t layout = 0)
+        : Message{ID::FpvRx}, polarity{polarity}, layout{layout} {}
+
+    uint8_t polarity;  // 0 = find out, 1 = as received, 2 = turned over
+    uint8_t layout;    // which picture: one of FpvRxRows' kinds
+};
+
+// Rows of the picture on their way from the M4 to the screen: a ring in the
+// M4's memory with one writer (the M4, head) and one reader (the M0, tail).
+// A row that finds the ring full is not written, and the screen keeps what it
+// showed there.
+//   kind 0: the small picture, 240 x 180, for the upright screen.
+//   kind 1: the wide picture, 304 x 240, for the screen turned on its side: a
+//           row of it is a column of the screen. kind 2 is the same with each
+//           row written from its end, for the screen turned the other way.
+struct FpvRxRows {
+    static constexpr uint32_t small_width = 240;
+    static constexpr uint32_t small_height = 180;
+    static constexpr uint32_t wide_width = 304;
+    static constexpr uint32_t wide_height = 240;
+    static constexpr uint32_t row_bytes = wide_width;
+    static constexpr uint32_t slots = 32;  // a power of two
+
+    volatile uint32_t head;            // rows written so far
+    volatile uint32_t tail;            // rows taken so far
+    uint8_t y[slots];                  // where each row goes, 0 = top
+    uint8_t kind[slots];               // and of which picture it is
+    uint8_t pixels[slots][row_bytes];  // grey, 0 = black
+};
+
+// M4 -> M0: rows are waiting. Every few rows it comes bare; once per picture,
+// or ten times a second without one, it also carries the figures.
+class FpvRxFrameMessage : public Message {
+   public:
+    constexpr FpvRxFrameMessage(FpvRxRows* rows = nullptr)
+        : Message{ID::FpvRx}, rows{rows} {}
+
+    FpvRxRows* rows;
+    uint8_t figures{0};       // the fields below are filled in
+    uint8_t picture{0};       // a field that was drawn from its first line has just ended
+    uint16_t field_lines{0};  // lines in the field: 262/263 NTSC, 312/313 PAL
+    uint16_t dropped{0};      // sample buffers the M4 missed since the last figures
+    uint8_t standard{0};      // 0 = no field sync, 1 = NTSC, 2 = PAL
+    uint8_t inverted{0};      // the signal is being read upside down (sync at the high end)
+    uint8_t line_lock{0};     // lines placed by their own sync pulse, percent
+    uint8_t load{0};          // M4 time spent decoding, percent
+    uint8_t load_peak{0};     // the slowest buffer, percent of the time one buffer has
+    // What is on the channel, measured since the last figures:
+    uint32_t power{0};    // mean I^2 + Q^2, times 16
+    int32_t fm_cross{0};  // sums over neighbouring samples a, b of Im and Re of conj(a) * b:
+    int32_t fm_dot{0};    // their angle is the signal's mean frequency, pi = half the sampling rate
+};
+
 #endif /*__MESSAGE_H__*/

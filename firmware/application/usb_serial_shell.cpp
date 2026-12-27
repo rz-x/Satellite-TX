@@ -20,6 +20,7 @@
  */
 
 #include "usb_serial_shell.hpp"
+#include "chibios_cpp.hpp"
 #include "event_m0.hpp"
 #include "baseband_api.hpp"
 #include "core_control.hpp"
@@ -113,8 +114,11 @@ static void cmd_sd_over_usb(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(false);
-    bool ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, "sdusb");
+    bool ret = false;
+    evtd->run_in_event_loop([&] {
+        nav->home(false);
+        ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, "sdusb");
+    });
     if (ret) {
         chprintf(chp, "ok\r\n");
     } else {
@@ -152,13 +156,19 @@ static void cmd_flash(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(false);
-
-    // call nav with flash
-    auto open_view = nav->push<ui::FlashUtilityView>();
+    ui::FlashUtilityView* open_view = nullptr;
+    evtd->run_in_event_loop([&] {
+        nav->home(false);
+        // call nav with flash
+        open_view = nav->push<ui::FlashUtilityView>();
+    });
     chprintf(chp, "Flashing started\r\n");
     chThdSleepMilliseconds(150);  // to give display some time to paint the screen
-    if (!open_view->flash_firmware(path.native())) {
+    bool ok = false;
+    evtd->run_in_event_loop([&] {
+        ok = open_view->flash_firmware(path.native());
+    });
+    if (!ok) {
         chprintf(chp, "error\r\n");
     }
 }
@@ -269,10 +279,14 @@ static void cmd_write_memory(BaseSequentialStream* chp, int argc, char* argv[]) 
         return;
     }
 
-    uint32_t address = (uint32_t)strtol(argv[0], NULL, 16);
-    uint32_t value = (uint32_t)strtol(argv[1], NULL, 16);
+    uint32_t address = strtoul(argv[0], NULL, 16);
+    uint32_t value = strtoul(argv[1], NULL, 16);
 
     if (value_length == 10) {
+        if (address & 3) {
+            chprintf(chp, "error: address must be a multiple of 4\r\n");
+            return;
+        }
         uint32_t* data_pointer = (uint32_t*)address;
         *data_pointer = value;
     } else {
@@ -289,7 +303,13 @@ static void cmd_read_memory(BaseSequentialStream* chp, int argc, char* argv[]) {
         return;
     }
 
-    int address = (int)strtol(argv[0], NULL, 16);
+    uint32_t address = strtoul(argv[0], NULL, 16);
+    if (address & 3) {
+        // A word read from an unaligned address is a Hard Fault on the M0: the device
+        // stopped on a Guru screen for one mistyped (or miscomputed) address.
+        chprintf(chp, "error: address must be a multiple of 4\r\n");
+        return;
+    }
     uint32_t* data_pointer = (uint32_t*)address;
 
     chprintf(chp, "%x\r\n", *data_pointer);
@@ -665,16 +685,14 @@ static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    if (nav->StartAppByName(argv[0])) {
-        chprintf(chp, "ok\r\n");
-        return;
-    }
-    bool ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, argv[0]);
-    if (!ret) {
-        chprintf(chp, "error\r\n");
-        return;
-    }
-    chprintf(chp, "ok\r\n");
+    // Start on the event loop's thread, as a tap on a tile would, so heavy view
+    // constructors don't overflow the shell's 3 kB stack or race with painting.
+    bool ok = false;
+    evtd->run_in_event_loop([&] {
+        ok = nav->StartAppByName(argv[0]) ||
+             ui::ExternalItemsMenuLoader::run_external_app(*nav, argv[0]);
+    });
+    chprintf(chp, ok ? "ok\r\n" : "error\r\n");
 }
 
 static void printAppInfo(BaseSequentialStream* chp, ui::AppInfoConsole& element) {
@@ -1179,7 +1197,7 @@ static void cmd_sysinfo(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
     auto utilisation = get_cpu_utilisation_in_percent();
     std::string info =
-        "M0 heap: " + to_string_dec_uint(chCoreStatus()) + "\r\n" +
+        "M0 heap: " + to_string_dec_uint(chibios::heap_size() - chibios::heap_used()) + "\r\n" +
         "M0 stack: " + to_string_dec_uint((uint32_t)get_free_stack_space()) + "\r\n" +
         "M0 cpu%: " + to_string_dec_uint(utilisation) + "\r\n" +
         "M4 heap: " + to_string_dec_uint(shared_memory.m4_heap_usage) + "\r\n" +
@@ -1228,7 +1246,7 @@ static void cmd_pmemreset(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(true);
+    evtd->run_in_event_loop([&] { nav->home(true); });
 
     portapack::persistent_memory::cache::defaults();
     // system refresh
@@ -1250,7 +1268,7 @@ static void cmd_settingsreset(BaseSequentialStream* chp, int argc, char* argv[])
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(true);  // to exit all running apps
+    evtd->run_in_event_loop([&] { nav->home(true); });  // to exit all running apps
 
     for (const auto& entry : std::filesystem::directory_iterator(settings_dir, u"*.ini")) {
         if (std::filesystem::is_regular_file(entry.status())) {
@@ -1349,7 +1367,9 @@ static void cmd_sendpocsag(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    if (!nav->StartAppByName("pocsagtx")) {
+    bool ok = false;
+    evtd->run_in_event_loop([&] { ok = nav->StartAppByName("pocsagtx"); });
+    if (!ok) {
         chprintf(chp, "error starting pocsagtx\r\n");
         return;
     }
