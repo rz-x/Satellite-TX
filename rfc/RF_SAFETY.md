@@ -1,13 +1,12 @@
 # RF safety and region limits
 
-Satellite TX is a lab tool. Transmit into a cable or a dummy load unless you have a reason
-not to.
+Satellite TX works with an antenna or on a cable. The app does not check which one you use.
 
 ## Cable
 
 - HackRF One, full TX gain, 433 MHz: about +5 to +10 dBm. Not measured per board.
-- Use at least 60 dB of fixed attenuation into a receiver. An RTL-SDR takes about +10 dBm
-  before damage and saturates far earlier; -40 to -20 dBm at its input is a good target.
+- Between the HackRF and a receiver, use about 60 dB of fixed attenuation. An RTL-SDR takes about +10 dBm
+  before damage and saturates far earlier; keep its input below -20 dBm.
 - Start at gain 0 and go up in small steps.
 - The RF amp adds about 11 dB. Add at least 10 dB of attenuation before switching it on, and
   check the input rating of the scope or analyser.
@@ -36,7 +35,7 @@ shows the rows that are enabled there.
 | CA915 | 902-928 MHz, 50 mV/m at 3 m | ISED RSS-210 Issue 11 (2024-06-25), B.10, table B2 | checked 2026-11-16 |
 | CA2400 | 2400-2483.5 MHz, 50 mV/m at 3 m | RSS-210 Issue 11, B.10, table B2 | checked 2026-11-16 |
 | CA433 | 433.05-434.79 MHz, same numbers as US433 | RSS-210 Issue 11, A.1.4, A.1.5, table A2 | checked 2026-11-16 |
-| CUSTOM | 1 MHz - 6 GHz minus the protected bands, into an attenuator | no emission | always available |
+| CUSTOM | 1 MHz - 6 GHz minus the protected bands | no region limits, national rules apply | always available |
 
 - ERC 70-03 is re-issued with amendments and countries implement it differently. Check the
   current edition at <https://www.ecodocdb.cept.org> and your national rules.

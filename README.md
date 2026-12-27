@@ -44,7 +44,7 @@ What you get:
   preamble, sync word, CRC, polarity, headers, and nine ready-made damage profiles
 - a Doppler screen for FSK, GFSK/GMSK, AFSK and PCM/PM: a straight offset and drift, or
   the curve of a whole LEO pass
-- continuous TX for up to 15 minutes on a cable (`CUSTOM` only)
+- continuous TX for up to 15 minutes (`CUSTOM` only)
 - region limits and a list of protected bands that no setting can switch off
 
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
@@ -149,7 +149,7 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 
 | Field | Meaning |
 | --- | --- |
-| Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz for work on a cable. A fresh install starts in `CUSTOM`. |
+| Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz without region limits; only the blocked bands stay blocked. A fresh install starts in `CUSTOM`. |
 | Preset | A complete setup from the table above |
 | Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
 | Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape. |
@@ -245,6 +245,16 @@ change is deliberate, and its colour says how far it moves the frame from the st
   keyboard on text rows (sync word, callsigns).
 - Rows that do not apply to the framing are not shown. When there are more rows than
   lines (CCSDS with N bits), the list scrolls with the selection.
+
+  | Framing | Rows |
+  | --- | --- |
+  | CCSDS TM | 12, with FSK, BPSK and PCM/PM 13 (Line code) |
+  | AX.25 | 10 |
+  | Raw | 9, with FSK, BPSK and PCM/PM 10 (Line code) |
+  | PRBS | 3 (Profile, Errors, Polarity), with FSK, BPSK and PCM/PM 4 (Line code) |
+  | Morse, Carrier | the screen is not available, there is no data frame |
+
+  One row more with N bits or Burst (Error bits), one less on AFSK (no Polarity).
 - The bottom lines show the burst size against the 4096-bit buffer, the state of the
   frame and what a receiver set up for the standard frame should make of it. A burst
   that does not fit shows `too long: no TX` and TX refuses it.
@@ -404,7 +414,9 @@ you saw or decoded. Recordings and decoder output help a lot.
 
 ## Safety
 
-Use a cable and an attenuator, at least 60 dB into a receiver. The RF amp adds about 11 dB.
+The app works with an antenna or on a cable. If you connect the HackRF directly to a receiver,
+put about 60 dB of attenuation in between, or you can damage the receiver. The RF amp adds
+about 11 dB.
 The region limits are there to prevent mistakes; they are not legal advice, and a HackRF is
 not a certified radio. You are responsible for what you transmit. More in
 [rfc/RF_SAFETY.md](rfc/RF_SAFETY.md).

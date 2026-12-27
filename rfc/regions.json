@@ -19,7 +19,7 @@
       "needs_callsign": false,
       "lab": true,
       "tx_gain_cap_db": 47,
-      "note": "Any frequency the HackRF can do, for scopes and analysers on a cable. The deny list still applies. No emission; needs 60 dB attenuation path (rfc/RF_SAFETY.md section 1)."
+      "note": "Any frequency the HackRF can do, without region limits. The deny list still applies. National rules apply to emissions (rfc/RF_SAFETY.md)."
     },
     {
       "id": "EU433-LP",
