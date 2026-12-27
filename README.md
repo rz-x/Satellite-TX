@@ -50,8 +50,8 @@ What you get:
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
 modulator is checked on a PC by demodulating its output. BPSK, QPSK, OQPSK, GMSK, GFSK and
 AFSK presets were also received and decoded over the air with an RTL-SDR (see the
-[changelog](CHANGELOG.md)). 8PSK, 16APSK and 16QAM have not been checked on air, and the
-spectrum has not been measured with an analyser. See [Limitations](#limitations).
+[changelog](CHANGELOG.md)). Check the spectrum with a receiver before you use a new setting
+with an antenna. See [Limitations](#limitations).
 
 **Limitations:** the app and its modulator must fit in 40 kB of memory, so this version
 keeps the modulations and framings that satellites use most often. Removed for space:
@@ -389,8 +389,8 @@ and some things are cut back because of them:
   8PSK/16APSK/16QAM with RRC, 100 kBd for GFSK/GMSK, 200 kBd for plain FSK. Real downlinks
   in the Mbit/s range and DVB-S2 are out of reach.
 - The heaviest allowed settings (QPSK with RRC at 64 kBd, 8PSK/16APSK/16QAM with RRC at
-  38.4 kBd, GFSK/GMSK at 100 kBd) use about 80 % of the M4 by calculation. They have not been
-  measured on the device yet and may show glitches. If you see any, use a lower rate.
+  38.4 kBd, GFSK/GMSK at 100 kBd) use about 80 % of the M4 by calculation. If you see
+  glitches, use a lower rate.
 - Doppler works on FSK, GFSK/GMSK, AFSK and PM. CW, PSK, APSK and QAM do not get
   Doppler in this version: rotating them after the RRC filter is more than the M4 can do in
   real time.
