@@ -13,12 +13,12 @@ Current version: **v2.3.0**, built on Mayhem 3.0. What changed between versions:
 <p>
   <img src="docs/images/satellite-tx/main-screen.png" alt="Satellite TX main screen" width="240">
   &nbsp;&nbsp;
-  <img src="docs/images/satellite-tx/data-frame.png" alt="Data frame screen with the Bad CRC profile" width="240">
+  <img src="docs/images/satellite-tx/data-frame.png" alt="Data frame screen with the Few bit flips profile" width="240">
   &nbsp;&nbsp;
   <img src="docs/images/satellite-tx/doppler.png" alt="Doppler screen in LEO pass mode" width="240">
 </p>
 
-Main screen, Data frame screen and Doppler screen in v2.2.
+Main screen, Data frame screen and Doppler screen in v2.3.0.
 
 ## Why
 

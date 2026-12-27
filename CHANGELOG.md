@@ -20,6 +20,18 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 - Leaving the payload keyboard with Back kept the edited text, but the main screen still
   showed the old text and airtime.
 
+### Verified
+
+On a HackRF One r9 with a PortaPack at 0 dB gain, received with an RTL-SDR. 10 of 10 frames
+each:
+
+- AX.25 AFSK 1200 and AX.25 GFSK 9600 G3RUH, decoded with Direwolf (`atest`).
+- GMSK 9600 CCSDS, decoded with gr-satellites.
+- BPSK 9600 CCSDS TM, checked with a separate script: sync words 2072 bits apart, all CRCs
+  right without Reed-Solomon correction.
+
+The code also compiles for the HackRF Pro. It has not been run on one.
+
 ## v2.2.1 - 2026-12-27
 
 ### Fixed
