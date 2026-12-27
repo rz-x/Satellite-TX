@@ -390,7 +390,7 @@ and some things are cut back because of them:
   them.
 - The line under the payload that showed the payload size was removed to make room for
   the Doppler screen. A cut payload still turns the payload button yellow.
-- Not everything fits in the 40 kB: the app has 56 bytes free of 40960. This
+- Not everything fits in the 40 kB: the app has 64 bytes free of 40960. This
   version keeps the most common modulations, shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
 - PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the
