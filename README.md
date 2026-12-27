@@ -6,6 +6,8 @@ receiver, a decoder or a whole analysis chain without waiting for a pass.
 
 Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://rdnsec.info/projects/satellite-tx/)
 
+Manual: [install, use and decode Satellite TX](https://rdnsec.info/docs/satellite-tx/)
+
 Current version: **v2.3.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
