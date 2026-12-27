@@ -392,9 +392,14 @@ def main() -> int:
     check("the pass is swept from -peak to +peak",
           "if (doppler_mode == doppler_leo) {\n        from = -to;" in sweep_fn and "from, to - from, 1000)" in sweep_fn)
     check("Linear: the sweep walks the burst, or all 15 min of a continuous TX, clamped as the baseband does",
-          "continuous() ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat())" in sweep_fn
+          "continuous() ? guard::continuous_cap_ms : airtime_ms(l)" in sweep_fn
           and "if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;" in sweep_fn
           and "to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);" in sweep_fn)
+    check("summary, sweep, charge and progress all count the repeats the baseband plays",
+          "satcore::airtime_ms(l, stream_bits, repeat(), repeat_from)" in source and source.count("satcore::airtime_ms(") == 1
+          and "stream_bits = build_stream();\n    repeat_from = satcore::repeat_from_bits(" in source
+          and "cont ? guard::continuous_cap_ms : airtime_ms(l)" in tx
+          and "stream_bits + (stream_bits - repeat_from) * (repeat() - 1)" in tx and "(uint16_t)repeat_from});" in tx)
     check("the longest drift walk fits 32 bits", 2000 * 900000 + 50000 < 2**31)
     check("continuous: the bar shows the seconds against the 15 min cap",
           "if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);" in body_of(source, "void SatelliteTxView::check_tx_timeout()")

@@ -1102,6 +1102,53 @@ static void test_continuous() {
         check("continuous: the same frame back to back, 10 times", iq.size() >= 10 * 64 * 1900 && errors == 0);
     }
 
+    // repeats from bit 16: the first 16 bits go out once, burst and continuous
+    // alike; bit errors stay in the first pass (Bits) and off the sync (Ber)
+    {
+        SatelliteTxProcessor proc;
+        const Msg msg{1200, 0, B, plain, 0, 0, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0, cont, 0, 16};
+        const auto iq = run(proc, msg, (16 + 10 * 48) * 1900 + 4096);
+        int errors = 0;
+        for (size_t b = 0; b < 16 + 10 * 48; b++)
+            errors += (iq[(size_t)((b + 0.5) * 1900)].re > 0) != (bool)get_bit(b < 16 ? b : 16 + (b - 16) % 48);
+        check("continuous: repeats start behind the preamble", errors == 0);
+    }
+    for (int ber = 0; ber < 2; ber++) {
+        SatelliteTxProcessor proc;
+        const Msg msg{1200, 0, B, plain, 0, 0, 64, 0, 10, (uint8_t)(ber ? ErrorMode::Ber : ErrorMode::Bits), 4, ber ? 0x80000000u : 0, 12345,
+                      32, 0, 0, 0, 0, 16};
+        const auto iq = run(proc, msg, (16 + 10 * 48) * 1900 + 4096);
+        int sync = 0, first = 0, later = 0;
+        for (size_t b = 0; b < 16 + 10 * 48; b++) {
+            const size_t at = b < 16 ? b : 16 + (b - 16) % 48;
+            const bool wrong = (iq[(size_t)((b + 0.5) * 1900)].re > 0) != (bool)get_bit(at);
+            (at < 32 ? sync : b < 64 ? first : later) += wrong;
+        }
+        snprintf(label, sizeof(label), "repeats from bit 16, %s: no error in any sync word, %d in pass 1, %d later", ber ? "BER 0.5" : "4 bits",
+                 first, later);
+        check(label, sync == 0 && (ber ? first > 4 && later > 90 : first == 4 && later == 0));
+    }
+    // the 60 s cap counts the shorter burst: 1000 Bd, 1298 + 49 x 1198 = 60000
+    // bits fit, one bit less to skip does not; a start past the stream is refused
+    {
+        struct Case {
+            uint32_t bits;
+            uint16_t repeat, from;
+            bool ok;
+        };
+        const Case cap[] = {{1300, 50, 0, false}, {1200, 50, 0, true}, {1298, 50, 99, false}, {1298, 50, 100, true}, {64, 2, 64, false}, {64, 1, 63, true}};
+        for (const Case& c : cap) {
+            SatelliteTxProcessor proc;
+            const Msg msg{1000, 0, B, plain, 0, 0, c.bits, 0, c.repeat, 0, 0, 0, 0, 0, 0, 0, 0, 0, c.from};
+            proc.on_message(&msg);
+            const bool keyed = keyed_block(proc, block, 2048);
+            const sc::Link link{Mod::BPSK, Shape::Plain, 1000, 0, 0};
+            const bool fits = sc::airtime_ms(link, c.bits, c.repeat, c.from) <= max_airtime_s * 1000;
+            snprintf(label, sizeof(label), "60 s cap: %u bits x %u from %u %s, the app agrees", c.bits, c.repeat, c.from, c.ok ? "accepted" : "refused");
+            check(label, keyed == c.ok && (c.from >= c.bits || fits == c.ok));
+        }
+    }
+
     // the cap: done at the first buffer from 15 min on, never before, and
     // it holds with a busy queue
     {
@@ -1207,15 +1254,16 @@ static void test_continuous() {
     }
 }
 
-// dump <buffer file> <iq out> rate dev mod shape flags ratio length repeat notice max_samples
+// dump <buffer file> <iq out> rate dev mod shape flags ratio length repeat notice max_samples repeat_from
 static int dump(int argc, char** argv) {
-    if (argc != 14) return 2;
+    if (argc != 15) return 2;
     FILE* f = fopen(argv[2], "rb");
     if (!f || fread(shared_memory.bb_data.data, 1, 512, f) != 512) return 2;
     fclose(f);
     const Msg msg{(uint32_t)strtoul(argv[4], 0, 0), (uint32_t)strtoul(argv[5], 0, 0), (uint8_t)atoi(argv[6]),
                   (uint8_t)atoi(argv[7]), (uint8_t)strtoul(argv[8], 0, 0), (uint8_t)atoi(argv[9]),
-                  (uint32_t)strtoul(argv[10], 0, 0), (uint32_t)strtoul(argv[12], 0, 0), (uint16_t)atoi(argv[11])};
+                  (uint32_t)strtoul(argv[10], 0, 0), (uint32_t)strtoul(argv[12], 0, 0), (uint16_t)atoi(argv[11]),
+                  0, 0, 0, 0, 0, 0, 0, 0, 0, (uint16_t)atoi(argv[14])};
     SatelliteTxProcessor proc;
     auto iq = run(proc, msg, strtoull(argv[13], 0, 0));
     int dones = 0;
@@ -1229,7 +1277,7 @@ static int dump(int argc, char** argv) {
     fclose(f);
     const sc::Link link{(Mod)msg.mod, (Shape)msg.shape, msg.symbol_rate, msg.deviation, msg.flags};
     printf("done=%d progress=%u messages=%zu airtime=%u bw=%u\n", dones, progress, shared_memory.application_queue.sent.size(),
-           sc::airtime_ms(link, msg.stream_length_bits, msg.repeat), sc::occupied_bw_hz(link));
+           sc::airtime_ms(link, msg.stream_length_bits, msg.repeat, msg.repeat_from_bits), sc::occupied_bw_hz(link));
     return 0;
 }
 
@@ -1329,7 +1377,7 @@ def conv_encode(bits: list[int]) -> list[int]:
     return out
 
 
-def channel_bits(buf: bytes, length: int, repeat: int, flags: int, mod: str) -> list[int]:
+def channel_bits(buf: bytes, length: int, repeat: int, flags: int, mod: str, repeat_from: int = 0) -> list[int]:
     n = length * max(repeat, 1)
     if flags & F_PRBS9:
         src = prbs(9, 5, n)
@@ -1339,7 +1387,7 @@ def channel_bits(buf: bytes, length: int, repeat: int, flags: int, mod: str) -> 
         src = prbs(23, 18, n)
     else:
         one = [(buf[i >> 3] >> (7 - (i & 7))) & 1 for i in range(length)]
-        src = one * max(repeat, 1)
+        src = one + one[repeat_from:] * (max(repeat, 1) - 1)
     bits = src
     if (flags & F_DIFF) and BPS[mod] == 1:
         # NRZ-M in front of the encoder (CCSDS 131.0-B)
@@ -1387,11 +1435,12 @@ class Runner:
         self.exe, self.tmp, self.buf = exe, tmp, buf
         (tmp / "buf.bin").write_bytes(buf)
 
-    def run(self, rate, dev, mod, shape, flags=0, ratio=0, length=512, repeat=1, notice=0, max_samples=40_000_000):
+    def run(self, rate, dev, mod, shape, flags=0, ratio=0, length=512, repeat=1, notice=0, max_samples=40_000_000,
+            repeat_from=0):
         out = self.tmp / "iq.bin"
         res = subprocess.run([str(self.exe), "dump", str(self.tmp / "buf.bin"), str(out), str(rate), str(dev),
                               str(MOD[mod]), str(SHAPE[shape]), str(flags), str(ratio), str(length), str(repeat),
-                              str(notice), str(max_samples)], capture_output=True, text=True)
+                              str(notice), str(max_samples), str(repeat_from)], capture_output=True, text=True)
         if res.returncode != 0 or res.stderr:
             print(res.stdout, res.stderr)
             return None, {}
@@ -1401,23 +1450,23 @@ class Runner:
 
 
 def demod_and_check(r: Runner, name: str, rate: int, dev: int, mod: str, shape: str, flags: int = 0,
-                    ratio: int = 0, length: int = 512, repeat: int = 1) -> None:
+                    ratio: int = 0, length: int = 512, repeat: int = 1, repeat_from: int = 0) -> None:
     notice = 16
-    iq, info = r.run(rate, dev, mod, shape, flags, ratio, length, repeat, notice)
+    iq, info = r.run(rate, dev, mod, shape, flags, ratio, length, repeat, notice, repeat_from=repeat_from)
     if iq is None:
         check(f"{name}: runs clean under ASan/UBSan", False)
         return
     bps = BPS[mod]
     rate_eff = rate * (2 if flags & F_MAN else 1)
     step = (rate_eff << 32) // FS
-    bits = channel_bits(r.buf, length, repeat, flags, mod)
+    bits = channel_bits(r.buf, length, repeat, flags, mod, repeat_from)
     expect = to_symbols(bits, bps)
     nsym = len(expect)
     tail = 6 if shape.startswith("RRC") else 0
     end = sample_index(nsym + tail, step)
 
     check(f"{name}: one 'done', progress = bits / notice",
-          info.get("done") == 1 and info.get("progress") == (length * max(repeat, 1)) // notice)
+          info.get("done") == 1 and info.get("progress") == (length + (length - repeat_from) * (max(repeat, 1) - 1)) // notice)
     raw = np.stack([iq.real, iq.imag])
     if mod in ("FSK", "AFSK", "PM"):
         # constant envelope straight from the sine table, which has -128 in it
@@ -1630,6 +1679,13 @@ def python_part(exe: Path, tmp: Path) -> None:
     demod_and_check(r, "QPSK PRBS-23 conv x2", 9600, 0, "QPSK", "RRC035", F_PRBS23 | F_CONV, length=2049, repeat=2)
     demod_and_check(r, "8PSK odd length x2", 9600, 0, "PSK8", "RRC035", 0, length=1001, repeat=2)
     demod_and_check(r, "16QAM repeat 3", 9600, 0, "QAM16", "Plain", 0, length=401, repeat=3)
+    # repeats that skip the preamble (CCSDS TM): coder, NRZ-M and symbol clock run on
+    demod_and_check(r, "OQPSK x4, repeats from bit 128", 9600, 0, "OQPSK", "RRC035", 0, length=1000, repeat=4, repeat_from=128)
+    demod_and_check(r, "8PSK x3, repeats from bit 128", 9600, 0, "PSK8", "RRC035", 0, length=1000, repeat=3, repeat_from=128)
+    demod_and_check(r, "BPSK NRZ-M conv x3, repeats from bit 128", 9600, 0, "BPSK", "RRC035", F_DIFF | F_CONV, length=1000,
+                    repeat=3, repeat_from=128)
+    demod_and_check(r, "PCM/PM Bi-phase-L x2, repeats from bit 1024", 2000, 1000, "PM", "Plain", F_MAN, length=1200, repeat=2,
+                    repeat_from=1024)
     demod_and_check(r, "PCM/PM 2000 index 1.0", 2000, 1000, "PM", "Plain", 0, length=300)
     demod_and_check(r, "PCM/PM 2000 Bi-phase-L", 2000, 1000, "PM", "Plain", F_MAN, length=300)
     demod_and_check(r, "PCM/PM 100 kBd index 0.1 (max rate, min index)", 100000, 100, "PM", "Plain", 0, length=2000)

@@ -2156,7 +2156,8 @@ class SatelliteTxConfigureMessage : public Message {
         int32_t doppler_offset_hz = 0,
         int16_t doppler_drift_hz_s = 0,
         uint8_t mode = 0,
-        uint16_t pass_s = 0)
+        uint16_t pass_s = 0,
+        uint16_t repeat_from_bits = 0)
         : Message{ID::SatelliteTxConfigure},
           symbol_rate{symbol_rate},
           deviation{deviation},
@@ -2175,7 +2176,8 @@ class SatelliteTxConfigureMessage : public Message {
           doppler_offset_hz{doppler_offset_hz},
           doppler_drift_hz_s{doppler_drift_hz_s},
           mode{mode},
-          pass_s{pass_s} {}
+          pass_s{pass_s},
+          repeat_from_bits{repeat_from_bits} {}
 
     uint32_t symbol_rate;         // Bd; with Manchester the bit rate before bi-phase
     uint32_t deviation;           // Hz for FSK (outer level) and AFSK, mrad for PM
@@ -2190,11 +2192,12 @@ class SatelliteTxConfigureMessage : public Message {
     uint8_t error_count;          // Bits: flips, Burst: length (1-64)
     uint32_t error_threshold;     // Ber: flip when the next random number is below
     uint32_t error_seed;
-    uint32_t protect_bits;       // source bits at the start of each pass that never get errors
+    uint32_t protect_bits;       // source bits at the start of the buffer that never get errors
     int32_t doppler_offset_hz;   // Hz at the start of the burst, 0 = no Doppler
     int16_t doppler_drift_hz_s;  // Hz per second, continues over repeats
     uint8_t mode;                // satellite_tx::TxMode
     uint16_t pass_s;             // continuous: Doppler follows a pass this long, peak = doppler_offset_hz
+    uint16_t repeat_from_bits;   // passes after the first start at this bit: a preamble goes out once
 };
 
 class RTTYDataMessage : public Message {

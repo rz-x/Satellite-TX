@@ -14,6 +14,10 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 - `Weak sync` on AX.25 with G3RUH could not be received at all: it sent one flag, and the
   descrambler needs 17 bits before it works. The shortest preamble with G3RUH is now 4
   flags, in the profile and in the Preamble row. Without G3RUH it stays 1.
+- Repeats on CCSDS TM (and continuous TX) put the preamble in front of every frame, so the
+  sync words came 128 bits too late for a receiver that counts from one to the next. The
+  preamble now goes out once and the frames follow back to back, as in CCSDS 131.0-B. The
+  airtime, the 60 s cap, the duty cycle and the progress bar count the shorter burst.
 
 ## v2.2 - 2026-12-25
 

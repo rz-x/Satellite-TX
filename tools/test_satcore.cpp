@@ -660,6 +660,20 @@ int main(int argc, char** argv) {
         fp = satcore::standard_frame(Framing::Ax25, 9600);
         check("protected bits AX.25: the leading flags", satcore::protected_bits(Framing::Ax25, fp) == 60 * 8);
     }
+    // repeats: CADUs back to back behind one preamble
+    {
+        FrameParams fp = satcore::standard_frame(Framing::CcsdsTm, 9600, 2);
+        check("a repeat starts at the ASM on CCSDS TM, at bit 0 on AX.25 and Raw",
+              satcore::repeat_from_bits(Framing::CcsdsTm, fp) == 128 &&
+                  satcore::repeat_from_bits(Framing::Ax25, satcore::standard_frame(Framing::Ax25, 9600)) == 0 &&
+                  satcore::repeat_from_bits(Framing::Raw, fp) == 0 && satcore::repeat_from_bits(Framing::Prbs9, fp) == 0);
+        const satcore::Link oqpsk{::satellite_tx::Mod::OQPSK, ::satellite_tx::Shape::RRC035, 9600, 0, 0};
+        // 128 + 10 x 2072 bits, 2 a symbol, 6 symbols of RRC tail
+        check("airtime: OQPSK 9600 Bd, 10 CADUs = 1087 ms", satcore::airtime_ms(oqpsk, 2200, 10, 128) == 1087);
+        check("airtime: one pass does not change", satcore::airtime_ms(oqpsk, 2200, 1, 128) == satcore::airtime_ms(oqpsk, 2200, 1));
+        check("airtime: a frame that does not fit (0 bits) stays short", satcore::airtime_ms(oqpsk, 0, 10, 128) <= 1);
+    }
+
     // the shortest G3RUH preamble: a receiver finds the frame from every state
     // its descrambler can be in, and one flag less is not enough
     {
@@ -720,7 +734,7 @@ int main(int argc, char** argv) {
             }
         }
         check("AX.25 keeps its flags on every modulation", satcore::standard_frame(Framing::Ax25, 9600, 2).pattern == 0x7E &&
-                                                              satcore::standard_frame(Framing::Ax25, 9600, 4).pattern == 0x7E);
+                                                               satcore::standard_frame(Framing::Ax25, 9600, 4).pattern == 0x7E);
     }
 
     printf("\n%d/%d PASS\n", total - fails, total);

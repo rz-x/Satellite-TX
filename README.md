@@ -115,8 +115,9 @@ rates; the Bitrate field offers each of them times the bits per symbol of the mo
   channel bits.
 - After a Conv stream the encoder gets 8 zero bits and 7 bytes of 0x55, so a Viterbi
   decoder can finish the last bits of a single frame. Airtime includes this tail.
-- Repeat sends the frame 1 - 20 times back to back without a gap. Repeat 0 is continuous
-  TX, see [Continuous TX](#continuous-tx).
+- Repeat sends the frame 1 - 20 times back to back without a gap. On CCSDS TM the preamble
+  goes out once: after it, each sync word follows the last bit of the frame before, as in
+  CCSDS 131.0-B. Repeat 0 is continuous TX, see [Continuous TX](#continuous-tx).
 
 ### Presets
 
@@ -186,7 +187,8 @@ and a whole Doppler pass.
 - Only in `CUSTOM`. In the other regions Repeat starts at 1, and their airtime and duty
   limits stay as they are. Changing the region during continuous TX stops it.
 - Repeat 0 is never saved. The next start of the app is back on 1.
-- The same frame goes out every time; the frame counter does not move.
+- The same frame goes out every time; the frame counter does not move. On CCSDS TM the
+  preamble goes out only at the start.
 - The progress bar shows the time against the 15-minute cap. At the cap the TX stops with
   `TX stopped: 15 min cap`. The baseband has its own 15-minute stop, and the app stops the
   radio half a second later if the baseband does not report.
@@ -277,7 +279,7 @@ the whole HDLC stream.
 
 Bit errors are made in the baseband on the channel bits: after NRZ-M and the
 convolutional encoder, before Bi-phase and the mapper, so they test the receiver's FEC.
-The preamble and the first sync word are never hit, so the receiver can still lock.
+The preamble and the sync words are never hit, so the receiver can still lock.
 
 - N bits: N different random places in the first pass.
 - Burst: N bits in a row at one random place in the first pass.

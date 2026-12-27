@@ -52,7 +52,8 @@ LinkError check_link(const Link& link);
 uint8_t bits_per_symbol(Mod mod);
 uint32_t occupied_bw_hz(const Link& link);
 // Burst length as the baseband plays it, rounded up to whole ms.
-uint32_t airtime_ms(const Link& link, uint32_t stream_bits, uint32_t repeat);
+// The passes after the first start at bit repeat_from.
+uint32_t airtime_ms(const Link& link, uint32_t stream_bits, uint32_t repeat, uint32_t repeat_from = 0);
 
 // Checksums and codes
 
@@ -147,6 +148,10 @@ size_t payload_capacity(Framing framing, Coding coding, const FrameParams& fp);
 // Bits at the start of the burst that sync depends on: preamble and the
 // first sync word. Error injection leaves them alone.
 uint32_t protected_bits(Framing framing, const FrameParams& fp);
+// Where a repeat starts. CCSDS TM: behind the preamble, so that the frames are
+// back-to-back CADUs as in CCSDS 131.0-B. AX.25 needs its flags between the
+// frames, Raw repeats as built.
+uint32_t repeat_from_bits(Framing framing, const FrameParams& fp);
 
 // Builds the burst into out (MSB first) and returns its bit count, 0 if the
 // payload is too long (or empty, for Raw) or the burst does not

@@ -117,7 +117,7 @@ int SatelliteTxProcessor::source_bit() {
             if (repeats_left == 0) return -1;
             repeats_left--;
         }
-        bit_index = 0;
+        bit_index = repeat_from;
     }
     const uint32_t index = bit_index++;
 
@@ -496,7 +496,9 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
     static_assert(sizeof(bits_per_symbol_of) == (size_t)Mod::COUNT, "one entry per modulation");
     const uint32_t bps = bits_per_symbol_of[message.mod];
     const uint32_t stream = (prbs || message.stream_length_bits < max_buffer_bits) ? message.stream_length_bits : max_buffer_bits;
-    const uint64_t source = (uint64_t)stream * (message.repeat ? message.repeat : 1);
+    if (message.repeat_from_bits >= stream) return false;
+    const uint32_t more = message.repeat ? message.repeat - 1 : 0;
+    const uint64_t source = stream + (uint64_t)(stream - message.repeat_from_bits) * more;
     const uint64_t bits = ((flags & flag::conv) ? 2 * (source + conv_tail_bits) : source) +
                           (rrc_shape ? rrc_tail_symbols * bps : 0);
     if (!cont && bits > (uint64_t)max_airtime_s * message.symbol_rate * bps) return false;
@@ -631,6 +633,7 @@ cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& mes
     dqpsk_phase = 1;  // QPSK's diagonal points
 
     bit_index = 0;
+    repeat_from = message.repeat_from_bits;
     repeats_left = message.repeat > 1 ? message.repeat - 1 : 0;
     progress_notice = message.progress_notice;
     progress_count = 0;

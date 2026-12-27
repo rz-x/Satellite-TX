@@ -289,6 +289,10 @@ uint32_t SatelliteTxView::repeat() const {
     return (Framing)framing_setting == Framing::Carrier || !repeat_setting ? 1 : repeat_setting;
 }
 
+uint32_t SatelliteTxView::airtime_ms(const satcore::Link& l) const {
+    return satcore::airtime_ms(l, stream_bits, repeat(), repeat_from);
+}
+
 bool SatelliteTxView::continuous() const {
     return !repeat_setting && lab_region();
 }
@@ -548,7 +552,7 @@ std::string SatelliteTxView::summary_label() const {
     const satcore::Link l = link();
     const uint32_t bw = satcore::occupied_bw_hz(l);
     std::string label = fmt(continuous() ? "% Bd CONT bw " : "% Bd %ms bw ", l.rate * ((l.flags & flag::manchester) ? 2 : 1),
-                            satcore::airtime_ms(l, stream_bits, repeat()));
+                            airtime_ms(l));
     label += bw >= 10000 ? fmt("%k", bw / 1000) : fmt("%", bw);
     if (repeat() > 1) label += fmt(" x%", repeat());
     const std::string data = fmt(" data %", bitrate_setting / 2);
@@ -580,6 +584,7 @@ void SatelliteTxView::refresh(bool keep_status) {
     const rf::Frequency frequency = field_frequency.value();
     const uint8_t region = region_index();
     stream_bits = build_stream();
+    repeat_from = satcore::repeat_from_bits((Framing)framing_setting, frame_params());
     const guard::Sweep sw = sweep(frequency, l);
     const guard::Verdict verdict = guard::check_frequency(sw.freq_hz, sw.bw_hz, region);
 
@@ -646,7 +651,7 @@ guard::Sweep SatelliteTxView::sweep(rf::Frequency frequency, const satcore::Link
     if (doppler_mode == doppler_leo) {
         from = -to;
     } else if (l.doppler) {
-        uint32_t ms = continuous() ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat());
+        uint32_t ms = continuous() ? guard::continuous_cap_ms : airtime_ms(l);
         if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;  // 2000 Hz/s x 900 s still fits 32 bits
         to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);
     }
@@ -680,7 +685,7 @@ void SatelliteTxView::start_tx() {
     const rf::Frequency frequency = field_frequency.value();
     const bool cont = continuous();
     // continuous: charged and timed as the whole 15 minutes
-    const uint32_t airtime = cont ? guard::continuous_cap_ms : satcore::airtime_ms(l, stream_bits, repeat());
+    const uint32_t airtime = cont ? guard::continuous_cap_ms : airtime_ms(l);
 
     const guard::Sweep sw = sweep(frequency, l);
     const guard::Verdict verdict = guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont);
@@ -713,7 +718,7 @@ void SatelliteTxView::start_tx() {
     transmitter_model.set_baseband_bandwidth(1750000);
     transmitter_model.enable();
 
-    const uint32_t total_bits = stream_bits * repeat();
+    const uint32_t total_bits = stream_bits + (stream_bits - repeat_from) * (repeat() - 1);
     // continuous: no bit notices, the bar shows the time against the cap
     const uint32_t notice = cont ? 0 : total_bits / 64 + 1;
     tx_progress.set_max(cont ? ::satellite_tx::max_continuous_s : total_bits / notice);
@@ -738,7 +743,7 @@ void SatelliteTxView::start_tx() {
         e >= 3 ? ber_thresholds[e - 3] : 0, now * 2654435761u + frame_count,
         framed() ? satcore::protected_bits((Framing)framing_setting, frame_params()) : 0, l.doppler ? (int32_t)doppler_setting : 0,
         (int16_t)(l.doppler && doppler_mode == doppler_linear ? (int32_t)drift_setting : 0), (uint8_t)cont,
-        (uint16_t)(l.doppler && doppler_mode == doppler_leo ? pass_setting : 0)});
+        (uint16_t)(l.doppler && doppler_mode == doppler_leo ? pass_setting : 0), (uint16_t)repeat_from});
 }
 
 void SatelliteTxView::stop_tx() {

@@ -177,6 +177,7 @@ class SatelliteTxView : public View {
     bool uses_payload() const;
     bool sends_file() const;  // file payload selected and the framing uses it
     uint32_t repeat() const;
+    uint32_t airtime_ms(const satcore::Link& l) const;
     bool continuous() const;        // Repeat 0, CUSTOM only
     size_t payload_length() const;  // bytes of the payload in the frame
 
@@ -207,7 +208,7 @@ class SatelliteTxView : public View {
     // Data frame
     satcore::FrameParams standard_params() const;  // the standard frame of the link settings
     satcore::FrameParams frame_params() const;     // the same with the Data frame rows on top
-    bool framed() const;  // a frame the Data frame screen can change
+    bool framed() const;                           // a frame the Data frame screen can change
     uint8_t frame_rows(Row* rows, bool doppler = false) const;
     std::string row_value(Row row) const;
     Level row_level(Row row) const;
@@ -282,6 +283,7 @@ class SatelliteTxView : public View {
     uint32_t file_size{0};
     uint8_t frame[satcore::frame_work_size]{};
     size_t stream_bits{0};
+    uint32_t repeat_from{0};    // bit where the passes after the first start
     uint8_t frame_count{0};     // frame counters, one step per TX
     uint32_t frame_framing{0};  // framing the Data frame fields belong to
     uint8_t line_mask{1};       // line codes the link allows, bit = LineCode

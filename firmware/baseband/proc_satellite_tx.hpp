@@ -102,7 +102,8 @@ class SatelliteTxProcessor : public BasebandProcessor {
 
     // bit pipeline
     uint32_t stream_length_bits{0};
-    uint32_t bit_index{0};     // next source bit in this pass
+    uint32_t bit_index{0};     // next source bit in the stream
+    uint32_t repeat_from{0};   // where the passes after the first start
     uint16_t repeats_left{0};  // passes still to play after this one
     uint32_t prbs_state{0};
     uint8_t prbs_top{0};  // x^top + x^tap + 1, 0 = read the buffer

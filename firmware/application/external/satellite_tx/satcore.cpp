@@ -123,11 +123,13 @@ uint32_t occupied_bw_hz(const Link& link) {
     return bw > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)bw;
 }
 
-uint32_t airtime_ms(const Link& link, uint32_t stream_bits, uint32_t repeat) {
+uint32_t airtime_ms(const Link& link, uint32_t stream_bits, uint32_t repeat, uint32_t repeat_from) {
     const bool manchester = link.flags & flag::manchester;
     const uint64_t rate = (uint64_t)link.rate * (manchester ? 2 : 1);
     if (rate == 0) return 0xFFFFFFFFu;
-    uint64_t bits = (uint64_t)stream_bits * (repeat ? repeat : 1);
+    uint64_t bits = stream_bits;
+    // no stream (frame too long): nothing to repeat either
+    if (repeat > 1 && stream_bits > repeat_from) bits += (uint64_t)(stream_bits - repeat_from) * (repeat - 1);
     if (link.flags & flag::conv) bits = 2 * (bits + conv_tail_bits);
     if (manchester) bits *= 2;
     const uint8_t bps = bits_per_symbol(link.mod);
@@ -349,6 +351,10 @@ size_t payload_capacity(Framing framing, Coding coding, const FrameParams& fp) {
 uint32_t protected_bits(Framing framing, const FrameParams& fp) {
     if (framing == Framing::Ax25) return fp.preamble * 8;  // the flags are the sync
     return fp.preamble * 8 + fp.sync_bits;
+}
+
+uint32_t repeat_from_bits(Framing framing, const FrameParams& fp) {
+    return framing == Framing::CcsdsTm ? fp.preamble * 8 : 0;
 }
 
 static void encode_callsign(const char* call, uint8_t ssid, uint8_t* out7, bool last) {
