@@ -321,6 +321,11 @@ FrameParams standard_frame(Framing framing, uint32_t rate, uint8_t symbol_bits, 
     return fp;
 }
 
+uint8_t min_preamble(Framing framing, Scrambler scrambler) {
+    if (framing != Framing::Ax25) return 0;
+    return scrambler == Scrambler::G3ruh ? 4 : 1;
+}
+
 size_t payload_capacity(Framing framing, Coding coding, const FrameParams& fp) {
     const bool rs = coding == Coding::Rs || coding == Coding::RsConv;
     const size_t head = fp.preamble + fp.sync_bits / 8;

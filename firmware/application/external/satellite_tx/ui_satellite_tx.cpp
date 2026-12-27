@@ -1191,7 +1191,6 @@ satcore::FrameParams SatelliteTxView::frame_params() const {
     satcore::FrameParams fp = standard_params();
     const satcore::Crc standard_crc = fp.crc;
     if (preamble_setting != standard_value) fp.preamble = (uint8_t)preamble_setting;
-    if (framing == Framing::Ax25 && fp.preamble == 0) fp.preamble = 1;  // the opening flag
     if (pattern_setting != standard_value) fp.pattern = frame_patterns[pattern_setting];
     if (crc_setting != standard_value) fp.crc = (satcore::Crc)crc_setting;
     if (wrong_crc && standard_crc != satcore::Crc::None) {
@@ -1205,6 +1204,8 @@ satcore::FrameParams SatelliteTxView::frame_params() const {
         for (char c : sync_setting) fp.sync = (fp.sync << 4) | (uint32_t)(c <= '9' ? c - '0' : c - 'A' + 10);
     }
     if (scrambler_setting != 1) fp.scrambler = scrambler_setting ? (satcore::Scrambler)(scrambler_setting - 1) : satcore::Scrambler::None;
+    const uint8_t least = satcore::min_preamble(framing, fp.scrambler);
+    if (fp.preamble < least) fp.preamble = least;
     fp.scid = (uint16_t)scid_setting;
     fp.vcid = (uint8_t)vcid_setting;
     fp.counter = (uint8_t)(counter_setting + frame_count);
@@ -1508,7 +1509,7 @@ void SatelliteTxView::row_step(Row row, int delta) {
             error_bits = (uint8_t)step_in(error_bits, delta, 1, ::satellite_tx::max_error_count);
             break;
         case Row::Preamble:
-            preamble_setting = step_in(fp.preamble, delta, framing == Framing::Ax25 ? 1 : 0, 128);
+            preamble_setting = step_in(fp.preamble, delta, satcore::min_preamble(framing, fp.scrambler), 128);
             break;
         case Row::Pattern: {
             uint32_t i = 0;

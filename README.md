@@ -258,7 +258,7 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | Profile | see below, or `Manual` | sets the rows below; any edit afterwards shows `Manual` |
 | Errors | Off, N bits, Burst, BER 1e-4, 1e-3, 1e-2 | red |
 | Error bits | 1 - 64 | for N bits and Burst |
-| Preamble | 0 - 128 bytes (AX.25: 1 - 128 flags) | default: the framing's own (AX.25: about 50 ms of flags) |
+| Preamble | 0 - 128 bytes (AX.25: 1 - 128 flags, with G3RUH 4 - 128) | default: the framing's own (AX.25: about 50 ms of flags). A G3RUH descrambler loses the first 17 bits, so fewer than 4 flags leave it without an opening flag. |
 | Pattern | 55, AA, 00, 7E, 33, 0F | default 55, 7E on AX.25 (HDLC flags). On CCSDS TM and Raw 33 for 2 bits a symbol (QPSK, OQPSK) and 0F for 4 (16APSK, 16QAM), with Conv 55 and 33: 55 would be a bare carrier there. |
 | CRC | None, CRC-16 CCITT, CRC-16 X.25, CRC-32, Wrong | `Wrong` = the standard CRC inverted; only where the framing has a CRC |
 | Polarity | Normal, Inverted | the whole channel stream; not shown for AFSK and CW |

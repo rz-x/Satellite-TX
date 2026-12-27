@@ -133,6 +133,10 @@ struct FrameParams {
 // on 2 and 4 bit symbols (with conv only on 4), a bare carrier without symbol
 // edges. Those get a pattern that moves.
 FrameParams standard_frame(Framing framing, uint32_t rate, uint8_t symbol_bits = 1, bool conv = false);
+// Fewest preamble bytes a receiver can use. AX.25 needs its opening flag. With
+// G3RUH the descrambler loses the first 17 line bits of every pass (the
+// scrambler starts again on each repeat), so the 4th flag is the first whole one.
+uint8_t min_preamble(Framing framing, Scrambler scrambler);
 size_t crc_length(Crc crc);
 uint32_t crc32(const uint8_t* data, size_t len);
 uint8_t reverse_bits(uint8_t b);

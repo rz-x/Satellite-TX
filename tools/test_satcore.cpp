@@ -34,9 +34,9 @@ struct RxResult {
     bool found;
     std::vector<uint8_t> frame;
 };
-static RxResult hdlc_receive(const uint8_t* packed, size_t nbits, bool nrzi, bool g3ruh) {
+static RxResult hdlc_receive(const uint8_t* packed, size_t nbits, bool nrzi, bool g3ruh, uint32_t state = 0) {
     std::vector<uint8_t> bits;
-    uint32_t lfsr = 0;
+    uint32_t lfsr = state;  // what the descrambler heard before the burst
     uint8_t prev = 0;
     for (size_t i = 0; i < nbits; i++) {
         uint8_t b = (packed[i >> 3] >> (7 - (i & 7))) & 1;
@@ -660,6 +660,33 @@ int main(int argc, char** argv) {
         fp = satcore::standard_frame(Framing::Ax25, 9600);
         check("protected bits AX.25: the leading flags", satcore::protected_bits(Framing::Ax25, fp) == 60 * 8);
     }
+    // the shortest G3RUH preamble: a receiver finds the frame from every state
+    // its descrambler can be in, and one flag less is not enough
+    {
+        const uint8_t least = satcore::min_preamble(Framing::Ax25, Scrambler::G3ruh);
+        check("shortest preamble: 4 flags with G3RUH, 1 flag without, 0 on the other framings",
+              least == 4 && satcore::min_preamble(Framing::Ax25, Scrambler::None) == 1 &&
+                  satcore::min_preamble(Framing::Ax25, Scrambler::Ccsds) == 1 &&
+                  satcore::min_preamble(Framing::CcsdsTm, Scrambler::G3ruh) == 0 && satcore::min_preamble(Framing::Raw, Scrambler::None) == 0);
+        const uint8_t text[] = "HELLO FROM HACKRF";
+        int found[2] = {0, 0};
+        const uint32_t states = 1u << 17;
+        for (int less = 0; less < 2; less++) {
+            FrameParams fp = satcore::standard_frame(Framing::Ax25, 9600);
+            fp.preamble = (uint8_t)(least - less);
+            uint8_t one[512];
+            const size_t n = ax25_frame(fp, text, 17, one, sizeof(one));
+            for (uint32_t s = 0; s < states; s += 97) {
+                const RxResult rx = hdlc_receive(one, n, true, true, s);
+                found[less] += rx.found && rx.frame.size() == 35 && satcore::crc_x25(rx.frame.data(), 35) == 0x0F47;
+            }
+        }
+        const int all = (int)((states + 96) / 97);
+        char label[96];
+        snprintf(label, sizeof(label), "G3RUH: 4 flags reach every receiver (%d of %d), 3 do not (%d)", found[0], all, found[1]);
+        check(label, found[0] == all && found[1] < all);
+    }
+
     // the preamble must move the carrier: no two symbols alike on 2 and 4 bit
     // symbols, at least two different ones on the rest, conv included
     {

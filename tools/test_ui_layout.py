@@ -302,6 +302,11 @@ def main() -> int:
           source.count("satcore::standard_frame(") == 1
           and "rate_setting, bits(), has_conv((Coding)coding_setting))" in body_of(source, "satcore::FrameParams SatelliteTxView::standard_params() const"))
 
+    params = body_of(source, "satcore::FrameParams SatelliteTxView::frame_params() const")
+    check("the shortest preamble follows the scrambler the frame really uses",
+          -1 < params.find("fp.scrambler = scrambler_setting") < params.find("satcore::min_preamble(framing, fp.scrambler)")
+          and "satcore::min_preamble(framing, fp.scrambler), 128)" in body_of(source, "void SatelliteTxView::row_step(Row row, int delta)"))
+
     bindings = body_of(source, "SettingBindings SatelliteTxView::bindings()")
     for red in ("error_setting", "error_bits", "wrong_crc"):
         check(f"red setting {red} is not saved", red not in bindings and f"&{red}" not in header)

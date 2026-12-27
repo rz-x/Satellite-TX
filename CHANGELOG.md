@@ -11,6 +11,9 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
   16QAM: 0x55 is the same symbol again and again there. The default is now 0x33 on 2 bits a
   symbol and 0x0F on 4 (0x33 with Conv), so the receiver gets symbol edges. The Pattern row
   offers both. A pattern set by hand stays.
+- `Weak sync` on AX.25 with G3RUH could not be received at all: it sent one flag, and the
+  descrambler needs 17 bits before it works. The shortest preamble with G3RUH is now 4
+  flags, in the profile and in the Preamble row. Without G3RUH it stays 1.
 
 ## v2.2 - 2026-12-25
 
