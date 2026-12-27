@@ -3,6 +3,13 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.3.2 - 2026-12-27
+
+### Changed
+
+- New icon in the Transmit menu: a satellite with two solar panels. The old one was hard to
+  recognise. Nothing else in the app changed.
+
 ## v2.3.1 - 2026-12-27
 
 ### Fixed
