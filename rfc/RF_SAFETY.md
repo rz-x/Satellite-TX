@@ -52,8 +52,9 @@ shows the rows that are enabled there.
   formula holds at least 99 % of the power; `tools/test_proc_satellite_tx.py` measures this
   on the modulator output.
 - Airtime counts the coded bits (Conv and its flush tail, Bi-phase), every repeat and the
-  RRC tail. The baseband refuses a burst over 60 s on its own as well. Continuous TX is
-  the one exception, see below.
+  RRC tail. On CCSDS TM the preamble counts once, because it goes out once.
+  The baseband refuses a burst over 60 s on its own as well. Continuous TX is the one
+  exception, see below.
 - The guard gets the 99 % bandwidth. For RRC the -40 dBc span is wider (about 2.2 x the
   symbol rate at alpha 0.35), so keep a margin to the band edge.
 - A region change during a burst stops it. If the baseband's end message is lost, the app

@@ -19,6 +19,21 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
   preamble now goes out once and the frames follow back to back, as in CCSDS 131.0-B. The
   airtime, the 60 s cap, the duty cycle and the progress bar count the shorter burst.
 
+### Verified
+
+On a HackRF One r9 with a PortaPack, received with an RTL-SDR and decoded with RFCore:
+
+- `Weak sync` with G3RUH: 10 of 10 frames decoded (v2.2: 0 of 10).
+- QPSK 38k4 RS+CC and OQPSK 19k2, Repeat 10: one preamble, then 10 sync words 2072 bits
+  apart, all 10 frames right. Symbol errors against the PC reference: 1 of 20912 and 0 of
+  10424.
+- BPSK 9600 CCSDS, GMSK 9600 CCSDS, AX.25 GFSK 9600 and AX.25 AFSK 1200: 10 of 10 frames each.
+- Burst lengths at Repeat 10: OQPSK 1087 ms, QPSK 1090 ms, BPSK 2173 ms, as calculated.
+  Continuous TX on CCSDS TM and STOP work.
+- Doppler, measured with v2.2 (its code has not changed): a drift of +1000 Hz/s came out as
+  +1000.2 Hz/s, offsets were within about 20 Hz and the LEO curve within 21 Hz.
+- Not checked on air: 8PSK, 16APSK and 16QAM. The setup screens were checked only in part.
+
 ## v2.2 - 2026-12-25
 
 ### Added

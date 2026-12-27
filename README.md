@@ -46,8 +46,10 @@ What you get:
 - region limits and a list of protected bands that no setting can switch off
 
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
-modulator is checked on a PC by demodulating its output. The transmitted signal has not been
-measured yet. See [Limitations](#limitations).
+modulator is checked on a PC by demodulating its output. BPSK, QPSK, OQPSK, GMSK, GFSK and
+AFSK presets were also received and decoded over the air with an RTL-SDR (see the
+[changelog](CHANGELOG.md)). 8PSK, 16APSK and 16QAM have not been checked on air, and the
+spectrum has not been measured with an analyser. See [Limitations](#limitations).
 
 **Limitations:** the app and its modulator must fit in 40 kB of memory, so this version
 keeps the modulations and framings that satellites use most often. Removed for space:
@@ -105,7 +107,7 @@ rates; the Bitrate field offers each of them times the bits per symbol of the mo
 | Raw | the payload as it is | none, Conv |
 | PRBS-9, PRBS-15, PRBS-23 | pseudo-random bits for a BER test, up to 1 Mbit | none, Conv |
 | AX.25 UI | UI frame `N0CALL` to `CQ` in HDLC, NRZ-I, G3RUH scrambler from 4800 Bd | none |
-| CCSDS TM | 16 bytes of 0x55, ASM `1ACFFC1D`, TM frame (SCID 0x0AB, VC 0), optional randomizer | CRC (frame error control field only), RS(255,223) dual basis, Conv (k=7, r=1/2), RS + Conv |
+| CCSDS TM | 16-byte preamble (0x55, 0x33 or 0x0F, see Pattern under [Data frame](#data-frame)), ASM `1ACFFC1D`, TM frame (SCID 0x0AB, VC 0), optional randomizer | CRC (frame error control field only), RS(255,223) dual basis, Conv (k=7, r=1/2), RS + Conv |
 | Morse | the payload as CW | none |
 | Carrier | an unmodulated carrier for 5 s | none |
 
@@ -162,7 +164,7 @@ screen holds the frame details and the Doppler screen holds the Doppler.
   yellow, as it does for a file in Morse (CW sends the text, not the file). With no file
   picked, or an empty text, TX refuses and the status line says why.
 - The summary line shows the symbol rate behind the bit rate, the airtime, the occupied
-  bandwidth and the repeat count, for example `19200 Bd 213ms bw 25k x2`. With Conv it
+  bandwidth and the repeat count, for example `19200 Bd 1090ms bw 25k x10`. With Conv it
   adds the data rate (half the bit rate) when the line has room. In continuous TX it reads
   `CONT` instead of the airtime.
 - The arrow keys move by rows: up and down go to the row above or below, left and right
@@ -261,7 +263,7 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | Errors | Off, N bits, Burst, BER 1e-4, 1e-3, 1e-2 | red |
 | Error bits | 1 - 64 | for N bits and Burst |
 | Preamble | 0 - 128 bytes (AX.25: 1 - 128 flags, with G3RUH 4 - 128) | default: the framing's own (AX.25: about 50 ms of flags). A G3RUH descrambler loses the first 17 bits, so fewer than 4 flags leave it without an opening flag. |
-| Pattern | 55, AA, 00, 7E, 33, 0F | default 55, 7E on AX.25 (HDLC flags). On CCSDS TM and Raw 33 for 2 bits a symbol (QPSK, OQPSK) and 0F for 4 (16APSK, 16QAM), with Conv 55 and 33: 55 would be a bare carrier there. |
+| Pattern | 55, AA, 00, 7E, 33, 0F | default 55, 7E on AX.25 (HDLC flags). On CCSDS TM and Raw 33 for 2 bits a symbol (QPSK, OQPSK, DQPSK) and 0F for 4 (16APSK, 16QAM), with Conv 55 and 33: 55 would be a bare carrier there. |
 | CRC | None, CRC-16 CCITT, CRC-16 X.25, CRC-32, Wrong | `Wrong` = the standard CRC inverted; only where the framing has a CRC |
 | Polarity | Normal, Inverted | the whole channel stream; not shown for AFSK and CW |
 | Bit order | MSB first, LSB first | per byte of the transfer frame |
@@ -302,7 +304,7 @@ rejected.
 | Burst errors | burst of 24 bits | edge (RS copes, Viterbi without interleaving does not) | reject (no FEC) |
 | FEC edge | BER 1e-3 | edge | reject (no FEC) |
 | Polarity flip | inverted polarity | edge (decode on AX.25 and NRZ-M) | edge (decode on AX.25 and NRZ-M) |
-| Weak sync | shortest preamble, BER 1e-4 | edge | reject (no FEC) |
+| Weak sync | shortest preamble (none, 1 flag on AX.25, 4 with G3RUH), BER 1e-4 | edge | reject (no FEC) |
 | Bad CRC | wrong CRC, no bit errors | reject (TM, AX.25) | reject (TM, AX.25) |
 | Heavy noise | BER 1e-2 | reject | reject (no FEC) |
 | Wrong sync | inverted sync word | reject | reject |
@@ -355,11 +357,12 @@ Versions are `vMAJOR.MINOR.PATCH`, and each one is a git tag on `main` with an e
 | --- | --- |
 | MAJOR | the app is reworked and old settings or habits no longer fit (v1 fixed presets, v2 per-layer settings) |
 | MINOR | a feature is added or removed, or a screen changes (v2.1 continuous TX, v2.2 Doppler screen) |
-| PATCH | a fix or a small change with the same screens (v2.0.1, v2.1.1) |
+| PATCH | a fix or a small change with the same screens (v2.0.1, v2.1.1, v2.2.1) |
 
-The `satellite-tx` branch holds the same firmware without the docs and PC checks, as the
-base for a Mayhem pull request. The app and the firmware image must come from the same
-build: Mayhem refuses an app built for another firmware.
+The `satellite-tx` branch holds the firmware without the docs and PC checks, as the base for
+a Mayhem pull request. It is updated separately and can be a version behind `main`. The app
+and the firmware image must come from the same build: Mayhem refuses an app built for
+another firmware.
 
 ## Limitations
 
@@ -385,8 +388,8 @@ and some things are cut back because of them:
   them.
 - The line under the payload that showed the payload size was removed to make room for
   the Doppler screen. A cut payload still turns the payload button yellow.
-- Not everything fits in the 40 kB. This version keeps the most common modulations,
-  shapes and framings; the list of what was removed is at the top of this file.
+- Not everything fits in the 40 kB: the app has 56 bytes free of 40960. This
+  version keeps the most common modulations, shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
 - PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the
   carrier stays.
@@ -416,6 +419,11 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -e VERSION_STRING=satellite-tx
 
 Copy the `.ppma` files to `/APPS` on the SD card and flash the firmware from the same build.
 Mayhem only starts apps that match its own version.
+
+- After `flash` in the USB serial shell the board can stay in DFU mode. Unplug the USB cable
+  and plug it in again to start the new firmware.
+- To copy files over USB, use the app `SD over USB`. Writing a 1 MB file with the shell
+  command `fwb` hung the device in our test.
 
 ## PC checks
 
