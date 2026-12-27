@@ -6,7 +6,7 @@ receiver, a decoder or a whole analysis chain without waiting for a pass.
 
 Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://rdnsec.info/projects/satellite-tx/)
 
-Current version: **v2.2**. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.2.1**. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -259,7 +259,7 @@ change is deliberate, and its colour says how far it moves the frame from the st
 | Errors | Off, N bits, Burst, BER 1e-4, 1e-3, 1e-2 | red |
 | Error bits | 1 - 64 | for N bits and Burst |
 | Preamble | 0 - 128 bytes (AX.25: 1 - 128 flags) | default: the framing's own (AX.25: about 50 ms of flags) |
-| Pattern | 55, AA, 00, 7E | 7E on AX.25 = HDLC flags |
+| Pattern | 55, AA, 00, 7E, 33, 0F | default 55, 7E on AX.25 (HDLC flags). On CCSDS TM and Raw 33 for 2 bits a symbol (QPSK, OQPSK) and 0F for 4 (16APSK, 16QAM), with Conv 55 and 33: 55 would be a bare carrier there. |
 | CRC | None, CRC-16 CCITT, CRC-16 X.25, CRC-32, Wrong | `Wrong` = the standard CRC inverted; only where the framing has a CRC |
 | Polarity | Normal, Inverted | the whole channel stream; not shown for AFSK and CW |
 | Bit order | MSB first, LSB first | per byte of the transfer frame |

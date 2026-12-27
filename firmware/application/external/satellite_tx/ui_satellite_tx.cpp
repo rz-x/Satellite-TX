@@ -69,7 +69,7 @@ const char* const line_names[] = {"NRZ-L", "NRZ-M", "Bi-phase"};
 const char* const shape_names[] = {"None", "Gauss 0.5", "Half-cos", "RRC 0.35"};
 const Shape shape_values[] = {Shape::Plain, Shape::GaussBT05, Shape::Plain, Shape::RRC035};
 
-const uint8_t frame_patterns[] = {0x55, 0xAA, 0x00, 0x7E};
+const uint8_t frame_patterns[] = {0x55, 0xAA, 0x00, 0x7E, 0x33, 0x0F};  // append only: the index is saved
 const char* const error_names[satcore::error_choices] = {"Off", "N bits", "Burst", "BER 1e-4", "BER 1e-3", "BER 1e-2"};
 const uint32_t ber_thresholds[] = {429497, 4294967, 42949673};  // x 2^-32
 const char* const crc_names[] = {"None", "CRC-16 CCITT", "CRC-16 X.25", "CRC-32", "Wrong"};
@@ -1182,9 +1182,13 @@ bool SatelliteTxView::framed() const {
     return f == Framing::Raw || f == Framing::Ax25 || f == Framing::CcsdsTm;
 }
 
+satcore::FrameParams SatelliteTxView::standard_params() const {
+    return satcore::standard_frame((Framing)framing_setting, rate_setting, bits(), has_conv((Coding)coding_setting));
+}
+
 satcore::FrameParams SatelliteTxView::frame_params() const {
     const Framing framing = (Framing)framing_setting;
-    satcore::FrameParams fp = satcore::standard_frame(framing, rate_setting);
+    satcore::FrameParams fp = standard_params();
     const satcore::Crc standard_crc = fp.crc;
     if (preamble_setting != standard_value) fp.preamble = (uint8_t)preamble_setting;
     if (framing == Framing::Ax25 && fp.preamble == 0) fp.preamble = 1;  // the opening flag
@@ -1315,7 +1319,7 @@ std::string SatelliteTxView::row_value(Row row) const {
 
 Level SatelliteTxView::row_level(Row row) const {
     const satcore::FrameParams fp = frame_params();
-    const satcore::FrameParams sf = satcore::standard_frame((Framing)framing_setting, rate_setting);
+    const satcore::FrameParams sf = standard_params();
     switch (row) {
         case Row::Errors:
         case Row::ErrorBits:
@@ -1412,7 +1416,7 @@ void SatelliteTxView::apply_profile(uint32_t index) {
     if (p.changes & satcore::profile_weak_sync) preamble_setting = 0;
     wrong_crc = p.changes & satcore::profile_wrong_crc;
     if (p.changes & satcore::profile_wrong_sync) {
-        const satcore::FrameParams sf = satcore::standard_frame((Framing)framing_setting, rate_setting);
+        const satcore::FrameParams sf = standard_params();
         if (sf.sync_bits) sync_setting = hex(~sf.sync, sf.sync_bits / 4);
     }
 }
@@ -1420,7 +1424,7 @@ void SatelliteTxView::apply_profile(uint32_t index) {
 // Profiles that would change nothing here are skipped.
 bool SatelliteTxView::profile_applies(uint32_t index) const {
     const uint8_t changes = satcore::profiles[index].changes;
-    const satcore::FrameParams sf = satcore::standard_frame((Framing)framing_setting, rate_setting);
+    const satcore::FrameParams sf = standard_params();
     return !((changes & satcore::profile_wrong_sync) && !sf.sync_bits) &&
            !((changes & satcore::profile_wrong_crc) && sf.crc == satcore::Crc::None) &&
            !((changes & satcore::profile_invert) && !can_invert());
@@ -1479,7 +1483,7 @@ void SatelliteTxView::row_step(Row row, int delta) {
     if (row < Row::Doppler) delta = delta > 0 ? 1 : -1;
     const Framing framing = (Framing)framing_setting;
     const satcore::FrameParams fp = frame_params();
-    const satcore::FrameParams sf = satcore::standard_frame(framing, rate_setting);
+    const satcore::FrameParams sf = standard_params();
     switch (row) {
         case Row::Profile: {
             uint32_t i = profile_setting < satcore::profile_count ? profile_setting : 0;

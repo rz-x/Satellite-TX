@@ -205,7 +205,8 @@ class SatelliteTxView : public View {
     SettingBindings bindings();
 
     // Data frame
-    satcore::FrameParams frame_params() const;
+    satcore::FrameParams standard_params() const;  // the standard frame of the link settings
+    satcore::FrameParams frame_params() const;     // the same with the Data frame rows on top
     bool framed() const;  // a frame the Data frame screen can change
     uint8_t frame_rows(Row* rows, bool doppler = false) const;
     std::string row_value(Row row) const;

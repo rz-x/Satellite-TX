@@ -3,6 +3,15 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.2.1 - 2026-12-27
+
+### Fixed
+
+- The preamble in front of a CCSDS TM frame was a bare carrier on QPSK, OQPSK, 16APSK and
+  16QAM: 0x55 is the same symbol again and again there. The default is now 0x33 on 2 bits a
+  symbol and 0x0F on 4 (0x33 with Conv), so the receiver gets symbol edges. The Pattern row
+  offers both. A pattern set by hand stays.
+
 ## v2.2 - 2026-12-25
 
 ### Added

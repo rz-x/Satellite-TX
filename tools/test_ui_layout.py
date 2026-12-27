@@ -294,6 +294,14 @@ def main() -> int:
     region_handler = re.search(r"options_region\.on_change = .*?\n    \};", source, re.S)
     check("region change during TX calls stop_tx()", bool(region_handler) and "stop_tx()" in region_handler.group(0))
 
+    patterns = re.search(r"frame_patterns\[\] = \{(.*?)\};", source).group(1).split(", ")
+    check("preamble patterns: the saved indices 0 - 3 keep their meaning", patterns[:4] == ["0x55", "0xAA", "0x00", "0x7E"])
+    check("every standard preamble pattern is in the Pattern row (row_step looks it up without a bound)",
+          {p.upper() for p in re.findall(r"pattern = (0x\w+)", satcore)} | {"0X55"} <= {p.upper() for p in patterns})
+    check("the Data frame screen compares with the standard of the modulation and coding",
+          source.count("satcore::standard_frame(") == 1
+          and "rate_setting, bits(), has_conv((Coding)coding_setting))" in body_of(source, "satcore::FrameParams SatelliteTxView::standard_params() const"))
+
     bindings = body_of(source, "SettingBindings SatelliteTxView::bindings()")
     for red in ("error_setting", "error_bits", "wrong_crc"):
         check(f"red setting {red} is not saved", red not in bindings and f"&{red}" not in header)

@@ -660,6 +660,41 @@ int main(int argc, char** argv) {
         fp = satcore::standard_frame(Framing::Ax25, 9600);
         check("protected bits AX.25: the leading flags", satcore::protected_bits(Framing::Ax25, fp) == 60 * 8);
     }
+    // the preamble must move the carrier: no two symbols alike on 2 and 4 bit
+    // symbols, at least two different ones on the rest, conv included
+    {
+        for (int conv = 0; conv < 2; conv++) {
+            for (uint8_t bps = 1; bps <= 4; bps++) {
+                const FrameParams fp = satcore::standard_frame(Framing::CcsdsTm, 9600, bps, conv);
+                std::vector<int> line;
+                uint8_t reg = 0;
+                for (int i = 0; i < fp.preamble * 8; i++) {
+                    const int bit = (fp.pattern >> (7 - (i & 7))) & 1;
+                    if (!conv) {
+                        line.push_back(bit);
+                        continue;
+                    }
+                    reg = (uint8_t)(((reg << 1) | bit) & 0x7F);  // newest bit at the bottom: G1 171, G2 133 inverted
+                    line.push_back(__builtin_parity(reg & 0x4F));
+                    line.push_back(!__builtin_parity(reg & 0x6D));
+                }
+                int same = 0, last = -1;
+                size_t symbols = 0;
+                for (size_t i = conv ? 24 : 0; i + bps <= line.size(); i += bps) {  // 24: the coder has settled
+                    int v = 0;
+                    for (int k = 0; k < bps; k++) v = v * 2 + line[i + k];
+                    same += v == last;
+                    last = v;
+                    symbols++;
+                }
+                char label[96];
+                snprintf(label, sizeof(label), "preamble moves: %d bit symbols%s, pattern %02X", bps, conv ? ", conv" : "", fp.pattern);
+                check(label, symbols > 8 && (bps % 2 == 0 ? same == 0 : same < (int)symbols * 2 / 3));
+            }
+        }
+        check("AX.25 keeps its flags on every modulation", satcore::standard_frame(Framing::Ax25, 9600, 2).pattern == 0x7E &&
+                                                              satcore::standard_frame(Framing::Ax25, 9600, 4).pattern == 0x7E);
+    }
 
     printf("\n%d/%d PASS\n", total - fails, total);
     return fails ? 1 : 0;

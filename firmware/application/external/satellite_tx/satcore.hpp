@@ -129,7 +129,10 @@ struct FrameParams {
     uint8_t src_ssid;
 };
 
-FrameParams standard_frame(Framing framing, uint32_t rate);
+// symbol_bits and conv pick the preamble pattern: 0x55 is one and the same point
+// on 2 and 4 bit symbols (with conv only on 4), a bare carrier without symbol
+// edges. Those get a pattern that moves.
+FrameParams standard_frame(Framing framing, uint32_t rate, uint8_t symbol_bits = 1, bool conv = false);
 size_t crc_length(Crc crc);
 uint32_t crc32(const uint8_t* data, size_t len);
 uint8_t reverse_bits(uint8_t b);

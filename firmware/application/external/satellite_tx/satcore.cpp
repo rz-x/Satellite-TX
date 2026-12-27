@@ -292,8 +292,10 @@ struct BitSink {
 
 // Framings
 
-FrameParams standard_frame(Framing framing, uint32_t rate) {
+FrameParams standard_frame(Framing framing, uint32_t rate, uint8_t symbol_bits, bool conv) {
     FrameParams fp{0, 0x55, Crc::None, false, false, 0, 0, Scrambler::None, 0x0AB, 0, 0, "CQ", 0, "N0CALL", 0};
+    if (symbol_bits == (conv ? 4 : 2)) fp.pattern = 0x33;
+    if (symbol_bits == 4 && !conv) fp.pattern = 0x0F;
     switch (framing) {
         case Framing::CcsdsTm:
             fp.scrambler = Scrambler::Ccsds;
