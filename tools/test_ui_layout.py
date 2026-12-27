@@ -508,6 +508,13 @@ def main() -> int:
     check(f"each widget is added once ({len(children)})", len(children) == len(set(children)))
     check("the gain is not saved and starts at 0", "&SatelliteTxView::gain_setting" not in bindings
           and re.search(r"uint32_t gain_setting\{0\};", (APP / "ui_satellite_tx.hpp").read_text(encoding="utf-8")))
+    build = body_of(source, "void SatelliteTxView::rebuild()")
+    check("the deviation follows the bitrate: rebuild() sees the old symbol rate",
+          "bind(options_rate, bitrate_setting);" in ctor
+          and build.index("old_rate = rate_setting;") < build.index("rate_setting = set_list(options_rate,"))
+    check("AFSK in the Mod list does not overwrite the picked bitrate", not re.search(r"bitrate_setting\s*=[^=]", build))
+    bound = body_of(source, "void SatelliteTxView::bind(")
+    check("a new shape keeps the shown bitrate", "if (&setting == &shape_setting) bitrate_setting = rate_setting * bits();" in bound)
     focus = body_of(source, "void SatelliteTxView::focus()")
     check("Back from the text keyboard refreshes the screen", "return_focus == &button_payload && payload_source == 0" in focus)
     check_settings = body_of(source, "void SatelliteTxView::check_frame_settings()")

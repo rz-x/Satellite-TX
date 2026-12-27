@@ -3,6 +3,16 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.3.1 - 2026-12-27
+
+### Fixed
+
+- The FSK deviation did not follow the bitrate: 9600 to 4800 left it at 2400 Hz. A deviation
+  of a quarter of the symbol rate (MSK) now stays a quarter. Any other value stays, unless you
+  pass the bitrate where it is a quarter.
+- Passing AFSK in the Mod list set the bitrate to 1200 for the next modulation too. The
+  bitrate you picked now comes back.
+
 ## v2.3.0 - 2026-12-27
 
 ### Changed
