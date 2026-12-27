@@ -45,7 +45,7 @@ def render() -> str:
     out = [
         "/*",
         " * Doppler over a LEO pass: u / sqrt(u^2 + tau^2) for u = 0..1 in 32 steps,",
-        " * 1.0 = 32767, 95 % at the end. Made by tools/gen_pass_table.py.",
+        " * 1.0 = 32767, 95 % at the end.",
         " * GPL-3.0-or-later.",
         " */",
         "",

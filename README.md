@@ -6,7 +6,7 @@ receiver, a decoder or a whole analysis chain without waiting for a pass.
 
 Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://rdnsec.info/projects/satellite-tx/)
 
-Current version: **v2.2.1**. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.3.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -69,7 +69,7 @@ continuous TX, the line that showed the payload size, and the presets 8PSK 28k8 
 | Region data and RF safety notes | `rfc/` |
 
 Branch `main` (this one) has the app, the docs and the PC checks. Branch
-`satellite-tx` has only the firmware changes on top of upstream `next`, ready for a pull request.
+`mayhem-pr` has only the firmware changes on top of upstream `next`, as one commit for a pull request.
 
 ## What it sends
 
@@ -154,9 +154,9 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
 | Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` in dim text and does nothing. |
 | Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
-| Payload | `Text`: up to 64 characters. `File`: the first 512 bytes of any file, sent as they are. |
+| Payload | `Text`: up to 64 characters. A text or a file name with `=` is sent, but not restored at the next start. `File`: the first 512 bytes of any file, sent as they are. |
 | Repeat | 1 - 20 times back to back. In `CUSTOM` also 0: continuous TX. |
-| Gain | TX VGA gain, limited by the region |
+| Gain | TX VGA gain, limited by the region. Starts at 0 every time, it is not saved. |
 | RF amp | Only in `CUSTOM`, off at every start |
 | Doppler | Right of RF amp: green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
 
@@ -350,17 +350,19 @@ A saved Gauss BT 0.3 loads as Gauss BT 0.5, and a saved RRC 0.2 or 0.5 as RRC 0.
 
 ## Versions
 
-Versions are `vMAJOR.MINOR.PATCH`, and each one is a git tag on `main` with an entry in
-[CHANGELOG.md](CHANGELOG.md).
+Versions always have three numbers, `vRELEASE.MAINTENANCE.FIX`. Each one is a git tag on
+`main` with an entry in [CHANGELOG.md](CHANGELOG.md).
 
-| Part | Goes up when |
+| Number | Goes up when |
 | --- | --- |
-| MAJOR | the app is reworked and old settings or habits no longer fit (v1 fixed presets, v2 per-layer settings) |
-| MINOR | a feature is added or removed, or a screen changes (v2.1 continuous TX, v2.2 Doppler screen) |
-| PATCH | a fix or a small change with the same screens (v2.0.1, v2.1.1, v2.2.1) |
+| RELEASE | the app is reworked or gets something big (v2: per-layer settings) |
+| MAINTENANCE | a smaller feature or screen change, or a move to a newer Mayhem (v2.3.0: Mayhem 3.0) |
+| FIX | bugs are fixed and nothing else changes (v2.2.1) |
 
-The `satellite-tx` branch holds the firmware without the docs and PC checks, as the base for
-a Mayhem pull request. It is updated separately and can be a version behind `main`. The app
+A number that goes up sets the ones after it to 0. Most versions from here on are fixes.
+
+The `mayhem-pr` branch holds the firmware without the docs and PC checks, as the base for
+a Mayhem pull request. It is rebuilt from `main` at each release. The app
 and the firmware image must come from the same build: Mayhem refuses an app built for
 another firmware.
 

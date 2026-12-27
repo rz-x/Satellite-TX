@@ -1,7 +1,7 @@
 /*
  * satcore - see satcore.hpp.
  *
- * The whole app has to fit in 32k, so CRCs, the randomizer and the Galois
+ * The app and its baseband image share 40 KiB, so CRCs, the randomizer and the Galois
  * field arithmetic run bit by bit, without tables.
  *
  * Copyright (C) 2026 radon
@@ -64,7 +64,7 @@ LinkError check_link(const Link& link) {
 
     if (manchester && !one_bit) return LinkError::BadFlags;
     if ((link.flags & flag::diff) && !one_bit && m != Mod::QPSK) return LinkError::BadFlags;
-    // Doppler turns the phase the FSK, PM and CW paths keep anyway
+    // Doppler turns the phase the FSK, AFSK and PM paths keep anyway
     if (link.doppler && !((doppler_mods >> (int)m) & 1)) return LinkError::BadFlags;
 
     switch (m) {

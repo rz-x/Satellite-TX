@@ -47,7 +47,7 @@ enum class LinkError : uint8_t {
     BadFlags,
 };
 
-// Same rules as SatelliteTxProcessor::accept(); the PC test keeps the two in step.
+// Same rules as SatelliteTxProcessor::accept(): change both together.
 LinkError check_link(const Link& link);
 uint8_t bits_per_symbol(Mod mod);
 uint32_t occupied_bw_hz(const Link& link);

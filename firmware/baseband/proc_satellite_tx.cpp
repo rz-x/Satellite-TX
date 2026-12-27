@@ -28,7 +28,7 @@ constexpr int8_t cw_points[2][2] = {{0, 0}, {120, 0}};
 
 // Small beats fast outside the sample loops: once per burst, per buffer, per
 // symbol or per bit. Only the run_* loops keep -O3.
-#define cold __attribute__((optimize("Os")))
+#define small_code __attribute__((optimize("Os")))
 
 // floor(num * 2^32 / den) for num < den. Long division by hand: a 64-bit
 // divide would pull 700 bytes of libgcc into the image for four calls.
@@ -140,7 +140,7 @@ int SatelliteTxProcessor::source_bit() {
 // undoes it after Viterbi.
 // CCSDS r=1/2 K=7: G1 = 171, G2 = 133 (octal) inverted, G1 goes out first.
 // The register keeps the newest bit at the bottom, hence the reversed masks.
-cold int SatelliteTxProcessor::coded_bit() {
+small_code int SatelliteTxProcessor::coded_bit() {
     if (conv_second >= 0) {
         const int bit = conv_second;
         conv_second = -1;
@@ -189,7 +189,7 @@ __attribute__((noinline)) int SatelliteTxProcessor::error_bit() {
 }
 
 // Out of line: fetch() would take a copy for every bit of a symbol.
-cold __attribute__((noinline)) int SatelliteTxProcessor::line_bit() {
+small_code __attribute__((noinline)) int SatelliteTxProcessor::line_bit() {
     if (manchester_second >= 0) {
         const int bit = manchester_second;
         manchester_second = -1;
@@ -224,9 +224,9 @@ __attribute__((noinline)) bool SatelliteTxProcessor::fetch(Symbol& symbol) {
 }
 
 // false after the last symbol (and the RRC tail). Runs once per symbol, so
-// the call costs nothing; inlined into all eight sample loops it cost over a
+// the call costs nothing; inlined into every sample loop it cost over a
 // kilobyte of flash.
-cold __attribute__((noinline)) bool SatelliteTxProcessor::next_symbol() {
+small_code __attribute__((noinline)) bool SatelliteTxProcessor::next_symbol() {
     prev = cur;
     if (next_valid) {
         cur = next;
@@ -253,11 +253,11 @@ cold __attribute__((noinline)) bool SatelliteTxProcessor::next_symbol() {
 }
 
 // One copy of the queue code for the places that report.
-cold __attribute__((noinline)) bool SatelliteTxProcessor::push_progress() {
+small_code __attribute__((noinline)) bool SatelliteTxProcessor::push_progress() {
     return shared_memory.application_queue.push(txprogress_message);
 }
 
-// Out of line for the same reason as next_symbol(): eight loops call it.
+// Out of line for the same reason as next_symbol(): every loop calls it.
 __attribute__((noinline)) void SatelliteTxProcessor::finish() {
     active = false;
     doppler = false;
@@ -402,7 +402,7 @@ size_t SatelliteTxProcessor::run_pm(const buffer_c8_t& buffer, size_t i) {
 // One frequency step for the whole buffer, the one in its middle: with a
 // drift the phase still adds up to the exact sweep at every buffer edge.
 // The phase itself never jumps, only its step changes.
-cold void SatelliteTxProcessor::doppler_buffer(size_t count) {
+small_code void SatelliteTxProcessor::doppler_buffer(size_t count) {
     const int32_t half = (int32_t)(count / 2);  // buffers have an even length
     if (pass_rate) {
         // where the middle of this buffer is in the pass; after the end the
@@ -426,7 +426,7 @@ cold void SatelliteTxProcessor::doppler_buffer(size_t count) {
     }
 }
 
-cold void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
+small_code void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
     size_t i = 0;
     if (done_pending) done_pending = !push_progress();
     if (continuous && active) {
@@ -466,7 +466,7 @@ cold void SatelliteTxProcessor::execute(const buffer_c8_t& buffer) {
 }
 
 // The app checks all of this too; this is the last line before the radio.
-cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& message) const {
+small_code bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& message) const {
     const bool cont = message.mode == (uint8_t)TxMode::Continuous;
     if (message.stream_length_bits == 0 || message.mod >= (uint8_t)Mod::COUNT || message.mode > (uint8_t)TxMode::Continuous ||
         message.shape >= (uint8_t)Shape::COUNT || message.error_mode >= (uint8_t)ErrorMode::COUNT ||
@@ -533,7 +533,7 @@ cold bool SatelliteTxProcessor::accept(const SatelliteTxConfigureMessage& messag
     }
 }
 
-cold void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& message) {
+small_code void SatelliteTxProcessor::configure(const SatelliteTxConfigureMessage& message) {
     active = false;  // a refused or zero-length message stops the transmission
     doppler = false;
     pass_rate = 0;
@@ -692,7 +692,7 @@ void SatelliteTxProcessor::on_message(const Message* const message) {
         configure(*reinterpret_cast<const SatelliteTxConfigureMessage*>(message));
 }
 
-cold int main() {
+small_code int main() {
     EventDispatcher event_dispatcher{std::make_unique<SatelliteTxProcessor>()};
     event_dispatcher.run();
     return 0;

@@ -2202,7 +2202,7 @@ class SatelliteTxConfigureMessage : public Message {
           repeat_from_bits{repeat_from_bits} {}
 
     uint32_t symbol_rate;         // Bd; with Manchester the bit rate before bi-phase
-    uint32_t deviation;           // Hz for FSK (outer level) and AFSK, mrad for PM
+    uint32_t deviation;           // Hz for FSK and AFSK, mrad for PM
     uint8_t mod;                  // Mod
     uint8_t shape;                // Shape
     uint8_t flags;                // satellite_tx::flag

@@ -18,7 +18,7 @@ struct Band {
     uint32_t hi_khz;
 };
 
-// One band per region (the generator refuses more); the order keeps
+// One band per region (no region needs more); the order keeps
 // the row at 32 bytes.
 struct Region {
     char name[9];

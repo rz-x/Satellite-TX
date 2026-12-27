@@ -3,6 +3,23 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.3.0 - 2026-12-27
+
+### Changed
+
+- Built on Mayhem 3.0 (upstream `next` at `4cfa4b06`).
+- The baseband message moved from ID 153 to 170, because Mayhem 3.0 uses 153 - 169.
+- The app is marked `slim` in `tier.txt`. Without it the new linker rules would put more
+  data into the 40 kB the app and its modulator share.
+- Version numbers always have three parts now: release, maintenance, fix.
+
+### Fixed
+
+- The TX gain of the last session came back at start, although the safety note says that it
+  starts at 0. It is no longer saved.
+- Leaving the payload keyboard with Back kept the edited text, but the main screen still
+  showed the old text and airtime.
+
 ## v2.2.1 - 2026-12-27
 
 ### Fixed

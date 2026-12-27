@@ -506,7 +506,10 @@ def main() -> int:
     ctor = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
     children = re.findall(r"&\w+", re.search(r"add_children\(\{(.*?)\}\);", ctor, re.S).group(1))
     check(f"each widget is added once ({len(children)})", len(children) == len(set(children)))
-    check("an unknown region also drops the gain", re.search(r"if \(!region_found\) \{[^}]*gain_setting = 0;", ctor))
+    check("the gain is not saved and starts at 0", "&SatelliteTxView::gain_setting" not in bindings
+          and re.search(r"uint32_t gain_setting\{0\};", (APP / "ui_satellite_tx.hpp").read_text(encoding="utf-8")))
+    focus = body_of(source, "void SatelliteTxView::focus()")
+    check("Back from the text keyboard refreshes the screen", "return_focus == &button_payload && payload_source == 0" in focus)
     check_settings = body_of(source, "void SatelliteTxView::check_frame_settings()")
     check("a saved profile is checked when loading", "profile_saved" in check_settings)
     check("line code from the file is range-checked", "&SatelliteTxView::line_setting, 2, 0" in check_settings)

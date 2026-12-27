@@ -4,7 +4,7 @@
  * This file is part of PortaPack.
  * GPL-3.0-or-later
  *
- * Satellite TX modulator at 2.28 Msps: 2-FSK/MSK, 4-FSK, GFSK/GMSK, AFSK,
+ * Satellite TX modulator at 2.28 Msps: FSK/MSK, GFSK/GMSK, AFSK,
  * BPSK, QPSK, DQPSK, OQPSK, 8PSK, 16APSK, 16QAM, PCM/PM and CW, with an
  * optional Doppler offset and drift, or a LEO pass in continuous mode.
  *

@@ -58,7 +58,7 @@ def render(table: dict) -> str:
         "    uint32_t hi_khz;",
         "};",
         "",
-        "// One band per region (the generator refuses more); the order keeps",
+        "// One band per region (no region needs more); the order keeps",
         "// the row at 32 bytes.",
         "struct Region {",
         f"    char name[{NAME_LEN}];",

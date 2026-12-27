@@ -240,7 +240,7 @@ class SatelliteTxView : public View {
     uint32_t coding_setting{(uint32_t)Coding::Rs};
     uint32_t scrambler_setting{1};  // 0 none, 1 the framing's own, 2 CCSDS, 3 G3RUH
     uint32_t line_setting{(uint32_t)LineCode::NrzL};
-    uint32_t gain_setting{0};
+    uint32_t gain_setting{0};    // not saved: every start is at 0
     uint32_t repeat_setting{1};  // 0 = continuous, never saved
     rf::Frequency frequency_setting{default_frequency};
     std::string payload{"hello from HackRF"};
@@ -298,9 +298,8 @@ class SatelliteTxView : public View {
     bool updating{false};  // rebuilding option lists: ignore their on_change
     Widget* return_focus{nullptr};
 
-    // Layout: 30 columns of 8 px, rows on a 20 px pitch. The PC test
-    // tools/test_ui_layout.py reads the rectangles below and fails on any
-    // overlap or anything outside 240 x 304 (the screen minus the title bar).
+    // Layout: 30 columns of 8 px, rows on a 20 px pitch, all inside
+    // 240 x 304 (the screen minus the title bar).
     // The field labels are drawn by paint() from a table in the .cpp.
 
     OptionsField options_region{{8 * 8, 0}, 8, {}};

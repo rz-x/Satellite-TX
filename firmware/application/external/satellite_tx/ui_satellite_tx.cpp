@@ -94,7 +94,7 @@ static_assert(guard::airtime_cap_ms == ::satellite_tx::max_airtime_s * 1000, "th
 
 // a fresh install, and a settings file with an unknown region, land here
 constexpr uint8_t fallback_region = find_region("CUSTOM");
-static_assert(fallback_region < guard::region_count, "CUSTOM is missing from regions.json");
+static_assert(fallback_region < guard::region_count, "CUSTOM is missing from the region table");
 
 bool is_fsk(Mod m) {
     return m == Mod::FSK;
@@ -809,7 +809,6 @@ SettingBindings SatelliteTxView::bindings() {
         {"coding", &SatelliteTxView::coding_setting},
         {"scrambler", &SatelliteTxView::scrambler_setting},
         {"line_code", &SatelliteTxView::line_setting},
-        {"tx_gain", &SatelliteTxView::gain_setting},
         {"repeat", &SatelliteTxView::repeat_setting},
         {"payload_source", &SatelliteTxView::payload_source},
         {"frame_profile", &SatelliteTxView::profile_setting},
@@ -934,10 +933,8 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         }
     }
     if (!region_found) {
-        // CUSTOM has the highest gain cap: start it from 0, not the old value
         region_setting = fallback_region;
         region_name = guard::regions[fallback_region].name;
-        gain_setting = 0;
     }
     if (!bitrate_setting) {
         // A file from before "bitrate": its modulation numbers still count
@@ -1130,7 +1127,9 @@ void SatelliteTxView::focus() {
     // Back from the keypad or the payload editor: stay where the user was.
     // Never the TX button by default, so a stray OK does not transmit.
     if (return_focus) {
-        if (return_focus == &button_frame) refresh();  // back from the Data frame screen
+        // The Data frame screen and the text keyboard edit the settings in
+        // place, also when the user leaves with Back.
+        if (return_focus == &button_frame || (return_focus == &button_payload && payload_source == 0)) refresh();
         return_focus->focus();
         return_focus = nullptr;
         return;
