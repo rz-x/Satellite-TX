@@ -13,6 +13,16 @@ the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 - Passing AFSK in the Mod list set the bitrate to 1200 for the next modulation too. The
   bitrate you picked now comes back.
 
+### Verified
+
+On a HackRF One r9 with a PortaPack at 0 dB gain, received with an RTL-SDR and decoded with
+RFCore:
+
+- GMSK 9600 CCSDS set to 4800: the screen shows 1200 Hz, about 1160 Hz measured, 10 of 10
+  frames.
+- AX.25 GFSK 9600 G3RUH and QPSK 38k4 CCSDS RS+CC: 10 of 10 frames each.
+- FSK 9600 to BPSK and back over AFSK in the Mod list: the bitrate stays 9600.
+
 ## v2.3.0 - 2026-12-27
 
 ### Changed
