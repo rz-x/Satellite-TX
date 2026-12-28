@@ -3,6 +3,13 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.3.3 - 2026-12-28
+
+### Changed
+
+- The menu icon is easier to read: solid solar panels, further away from the body. Nothing
+  else in the app changed.
+
 ## v2.3.2 - 2026-12-27
 
 ### Changed
