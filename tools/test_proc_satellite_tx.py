@@ -124,7 +124,7 @@ HARNESS = r"""
 #include "proc_satellite_tx.hpp"
 #include "portapack_shared_memory.hpp"
 #include "satcore.hpp"
-#include "satellite_tx_pass.hpp"
+#include "pass_curve.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1335,7 +1335,7 @@ def check(name: str, ok: bool) -> None:
 
 
 def read_points() -> dict[str, np.ndarray]:
-    text = (BASEBAND / "satellite_tx_points.hpp").read_text()
+    text = (BASEBAND / "proc_satellite_tx.cpp").read_text(encoding="utf-8")
     pts = {}
     for m in re.finditer(r"int8_t (\w+)\[\d+\]\[2\] = \{(.*?)\};", text, re.S):
         vals = [int(v) for v in re.findall(r"-?\d+", m.group(2))]
@@ -1597,11 +1597,13 @@ def check_constellations() -> None:
         check(f"{name}: no coordinate above 120", np.max(np.abs(np.r_[p[name].real, p[name].imag])) <= 120)
 
     # RRC: the worst row of |taps| times the largest coordinate stays inside int8
-    text = (BASEBAND / "satellite_tx_rrc.hpp").read_text()
-    for m in re.finditer(r"int16_t (rrc\d+)\[192\] = \{(.*?)\};", text, re.S):
-        taps = np.array([int(v) for v in re.findall(r"-?\d+", m.group(2))]).reshape(32, 6)
+    text = (BASEBAND / "proc_satellite_tx.cpp").read_text(encoding="utf-8")
+    filters = re.findall(r"int16_t (rrc\d+)\[198\] = \{(.*?)\};", text, re.S)
+    check("found the RRC table", len(filters) == 1)
+    for name, values in filters:
+        taps = np.array([int(v) for v in re.findall(r"-?\d+", values)]).reshape(33, 6)
         worst = int(np.max(np.sum(np.abs(taps), axis=1)))
-        check(f"{m.group(1)}: worst-case output {worst * 120 >> 14} <= 127", (worst * 120) >> 14 <= 127)
+        check(f"{name}: worst-case output {worst * 120 >> 14} <= 127", (worst * 120) >> 14 <= 127)
 
     # DVB-S2 labelling against gr-dtv's modulator, if GNU Radio is installed
     try:
@@ -1713,8 +1715,11 @@ def main() -> int:
         for name, text in STUBS.items():
             (tdp / name).write_text(text)
         (tdp / "message.hpp").write_text(MESSAGE_HEAD + m.group(0))
-        for src in (BASEBAND / "satellite_tx_gauss.hpp", BASEBAND / "satellite_tx_rrc.hpp", BASEBAND / "satellite_tx_pass.hpp",
-                    BASEBAND / "satellite_tx_points.hpp", COMMON / "sine_table_int8.hpp",
+        # the harness compares with the table the modulator plays
+        proc = (BASEBAND / "proc_satellite_tx.cpp").read_text(encoding="utf-8")
+        curve = re.search(r"constexpr uint32_t pass_segments = .*?\};\n", proc, re.S).group(0)
+        (tdp / "pass_curve.hpp").write_text("#include <cstdint>\n" + curve)
+        for src in (COMMON / "sine_table_int8.hpp",
                     COMMON / "satellite_tx_types.hpp", BASEBAND / "proc_satellite_tx.cpp",
                     BASEBAND / "proc_satellite_tx.hpp"):
             # copies: a quoted #include looks in the directory of the source file first

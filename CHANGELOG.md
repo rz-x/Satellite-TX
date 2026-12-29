@@ -3,6 +3,32 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.4.0 - 2026-12-29
+
+Changes asked for in the review of the Mayhem pull request.
+
+### Removed
+
+- The regions, with their band, gain, bandwidth and duty-cycle limits, and the list of
+  protected bands. The app now transmits on any frequency from 1 MHz to 6 GHz, so the choice
+  is yours. RF amp, 47 dB gain and continuous TX are always available.
+- The Region line on the main screen, and the `LIMIT` and `BLOCKED` tags next to the
+  frequency. The other rows moved up.
+
+The limits of 60 s per burst and 15 minutes in continuous TX stay. Gain still starts at 0,
+with the RF amp off.
+
+### Changed
+
+- The filter and constellation tables are part of `proc_satellite_tx.cpp` instead of four
+  headers. The signal is the same.
+
+### Verified
+
+On a HackRF One r9 with a PortaPack at 0 dB gain, received with an RTL-SDR and decoded with
+RFCore: AX.25 GFSK 9600 G3RUH, GMSK CCSDS at 4800 and QPSK 38k4 CCSDS RS+CC, 10 of 10 frames
+each.
+
 ## v2.3.3 - 2026-12-28
 
 ### Changed

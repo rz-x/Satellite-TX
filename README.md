@@ -8,7 +8,7 @@ Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://r
 
 Manual: [install, use and decode Satellite TX](https://rdnsec.info/docs/satellite-tx/)
 
-Current version: **v2.3.3**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.4.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -20,7 +20,7 @@ Current version: **v2.3.3**, built on Mayhem 3.0. What changed between versions:
   <img src="docs/images/satellite-tx/doppler.png" alt="Doppler screen in LEO pass mode" width="240">
 </p>
 
-Main screen, Data frame screen and Doppler screen in v2.3.0.
+Main screen in v2.4.0, Data frame screen and Doppler screen in v2.3.0.
 
 ## Why
 
@@ -44,8 +44,7 @@ What you get:
   preamble, sync word, CRC, polarity, headers, and nine ready-made damage profiles
 - a Doppler screen for FSK, GFSK/GMSK, AFSK and PCM/PM: a straight offset and drift, or
   the curve of a whole LEO pass
-- continuous TX for up to 15 minutes (`CUSTOM` only)
-- region limits and a list of protected bands that no setting can switch off
+- continuous TX for up to 15 minutes
 
 **Status:** development version. It runs on a HackRF One (r9) with a PortaPack, and the
 modulator is checked on a PC by demodulating its output. BPSK, QPSK, OQPSK, GMSK, GFSK and
@@ -64,11 +63,11 @@ continuous TX, the line that showed the payload size, and the presets 8PSK 28k8 
 
 | Part | Path |
 | --- | --- |
-| App (UI, framing, coding, region limits) | `firmware/application/external/satellite_tx/` |
+| App (UI, framing, coding) | `firmware/application/external/satellite_tx/` |
 | Modulator on the M4 | `firmware/baseband/proc_satellite_tx.cpp` |
 | Shared types and message | `firmware/common/satellite_tx_types.hpp`, `firmware/common/message.hpp` |
 | PC checks and table generators | `tools/` |
-| Region data and RF safety notes | `rfc/` |
+| RF safety notes | `rfc/` |
 
 Branch `main` (this one) has the app, the docs and the PC checks. Branch
 `mayhem-pr` has only the firmware changes on top of upstream `next`, as one commit for a pull request.
@@ -80,7 +79,7 @@ separately. A preset fills in all of them at once. The bit rate is the channel r
 (after FEC, before Bi-phase): symbol rate x bits per symbol. The table gives the symbol
 rates; the Bitrate field offers each of them times the bits per symbol of the modulation.
 
-| Modulation | Symbol rate | Shape | Bandwidth used by the guard |
+| Modulation | Symbol rate | Shape | Occupied bandwidth |
 | --- | --- | --- | --- |
 | FSK | 1000 - 200000 Bd (100000 with Gauss) | none, Gauss BT 0.5 | Carson (2 x dev + rate), x 1.25 without Gauss |
 | AFSK (Bell 202) | 1200 Bd | none | 2 x (dev + 3400 Hz) |
@@ -149,17 +148,16 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 
 | Field | Meaning |
 | --- | --- |
-| Region | Band and power limits. `CUSTOM` opens 1 MHz - 6 GHz without region limits; only the blocked bands stay blocked. A fresh install starts in `CUSTOM`. |
 | Preset | A complete setup from the table above |
 | Mod | Modulation. Next to it: FSK/AFSK deviation in Hz, or the PM index in mrad. |
 | Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape. |
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
 | Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` in dim text and does nothing. |
-| Frequency | Encoder to step, short press for the keypad, long press to edit single digits |
+| Frequency | 1 MHz - 6 GHz, no blocked bands: check what you may use. Encoder to step, short press for the keypad, long press to edit single digits |
 | Payload | `Text`: up to 64 characters. A text or a file name with `=` is sent, but not restored at the next start. `File`: the first 512 bytes of any file, sent as they are. |
-| Repeat | 1 - 20 times back to back. In `CUSTOM` also 0: continuous TX. |
-| Gain | TX VGA gain, limited by the region. Starts at 0 every time, it is not saved. |
-| RF amp | Only in `CUSTOM`, off at every start |
+| Repeat | 1 - 20 times back to back, or 0: continuous TX |
+| Gain | TX VGA gain, 0 - 47 dB. Starts at 0 every time, it is not saved. |
+| RF amp | Off at every start |
 | Doppler | Right of RF amp: green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
 
 - A payload longer than the frame takes is cut to fit. The payload button then turns
@@ -170,17 +168,12 @@ screen holds the frame details and the Doppler screen holds the Doppler.
   adds the data rate (half the bit rate) when the line has room. In continuous TX it reads
   `CONT` instead of the airtime.
 - The arrow keys move by rows: up and down go to the row above or below, left and right
-  to the field before or after in reading order. Left or up on Region goes to the back
+  to the field before or after in reading order. Left or up on Preset goes to the back
   button.
 - The bottom line reads `Satellite modulation lab tool` in yellow. While the RF amp is on,
   it shows `RF AMP ON: use attenuator` instead.
 - TX changes to STOP while the app sends.
 - On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
-
-Next to the frequency, `LIMIT` means the region's band ends there and `BLOCKED` means the
-frequency is on the list of protected bands (GNSS, aeronautical, distress, satellite
-segments). Those stay blocked in every region. With Doppler on, both tags look at the
-whole span the carrier covers during the TX, not only at the frequency field.
 
 ### Continuous TX
 
@@ -188,15 +181,12 @@ Set Repeat to 0 to send the frame back to back until you press STOP, for up to 1
 minutes. This is meant for the bench: long recordings, receivers that need time to lock,
 and a whole Doppler pass.
 
-- Only in `CUSTOM`. In the other regions Repeat starts at 1, and their airtime and duty
-  limits stay as they are. Changing the region during continuous TX stops it.
 - Repeat 0 is never saved. The next start of the app is back on 1.
 - The same frame goes out every time; the frame counter does not move. On CCSDS TM the
   preamble goes out only at the start.
 - The progress bar shows the time against the 15-minute cap. At the cap the TX stops with
   `TX stopped: 15 min cap`. The baseband has its own 15-minute stop, and the app stops the
   radio half a second later if the baseband does not report.
-- The RF amp rules do not change.
 
 Doppler works in continuous TX in both modes; `LEO pass` needs it. See [Doppler](#doppler).
 
@@ -224,16 +214,14 @@ Doppler button is grey, and a mode set earlier is not sent.
 
 Linear works in a burst and in continuous TX. Each TX starts at the offset and moves by the
 drift; repeats carry on the drift. The carrier stops at +-50 kHz and stays there, so a long
-or continuous TX never walks further. The region check covers the whole walk: the burst,
-or all 15 minutes of a continuous TX, up to that limit.
+or continuous TX never walks further.
 
-LEO pass works only in continuous TX (Repeat 0, `CUSTOM`). Otherwise no Doppler is sent,
-the Doppler button is yellow and the Mode row says what is missing: `LEO: Repeat 0` in
-`CUSTOM`, `LEO: CUSTOM only` in the other regions, where Repeat 0 is not offered. The carrier follows the Doppler
+LEO pass works only in continuous TX (Repeat 0). Otherwise no Doppler is sent, the Doppler
+button is yellow and the Mode row reads `LEO: Repeat 0`. The carrier follows the Doppler
 curve of a LEO pass of the set length: it starts at +95 % of the peak, crosses 0 in the
 middle, ends at -95 % and stays there if the TX goes on. The curve is
 f(t) = -f_max (t - t_c) / sqrt((t - t_c)^2 + tau^2), with tau set for the 95 % ends. The
-phase stays continuous. The region check covers the carrier +- the peak before TX starts.
+phase stays continuous.
 
 ## Data frame
 
@@ -395,14 +383,14 @@ and some things are cut back because of them:
   Doppler in this version: rotating them after the RRC filter is more than the M4 can do in
   real time.
 - A burst is 60 s at most, so it shows a slice of a pass. The whole pass needs continuous
-  TX, which runs only in `CUSTOM`, for 15 minutes at most, and repeats one frame without
+  TX, which runs for 15 minutes at most and repeats one frame without
   moving its counter. A Linear drift stops at +-50 kHz.
 - 16APSK and 16QAM are limited in accuracy by the 8-bit DAC.
 - Gaussian shapes are offered only below their rate cap. Lower the bit rate first to see
   them.
 - The line under the payload that showed the payload size was removed to make room for
   the Doppler screen. A cut payload still turns the payload button yellow.
-- Not everything fits in the 40 kB: the app has 124 bytes free of 40960. This
+- Not everything fits in the 40 kB: the app uses 37804 of 40960 bytes. This
   version keeps the most common modulations, shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
 - PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the
@@ -417,8 +405,10 @@ you saw or decoded. Recordings and decoder output help a lot.
 The app works with an antenna or on a cable. If you connect the HackRF directly to a receiver,
 put about 60 dB of attenuation in between, or you can damage the receiver. The RF amp adds
 about 11 dB.
-The region limits are there to prevent mistakes; they are not legal advice, and a HackRF is
-not a certified radio. You are responsible for what you transmit. More in
+
+The app does not check the frequency or the power. It also lets you tune to bands where
+transmitting is dangerous or illegal, such as GNSS, aeronautical and distress frequencies.
+Know the rules where you are; you are responsible for what you transmit. More in
 [rfc/RF_SAFETY.md](rfc/RF_SAFETY.md).
 
 ## Building
@@ -446,18 +436,18 @@ Mayhem only starts apps that match its own version.
 ```
 python3 tools/test_satcore.py            # framing, coding, gr-satellites cross-check
 python3 tools/test_proc_satellite_tx.py  # modulator: demodulates the output, checks bandwidth and airtime
-python3 tools/test_fw_guard.py           # region limits
 python3 tools/test_ui_layout.py          # both screens: overlap, bounds, text widths, settings rules
 ```
 
 The test programs are built with AddressSanitizer and UBSan. The gr-satellites and gr-dtv
 cross-checks are skipped if GNU Radio is not installed.
 
-Generated headers, each with `--check` to compare without writing:
+Generated tables in `proc_satellite_tx.cpp`, each script with `--check` to compare without
+writing:
 
-- `rfc/regions.json` holds the region limits: `python3 tools/gen_regions_header.py`.
 - RRC filters and constellations: `python3 tools/gen_rrc_table.py`.
 - Gauss filters: `python3 tools/gen_gauss_table.py`.
+- LEO pass curve: `python3 tools/gen_pass_table.py`.
 
 ## License
 

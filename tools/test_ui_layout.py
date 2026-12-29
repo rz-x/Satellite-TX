@@ -174,7 +174,7 @@ def main() -> int:
     # 200 kBd, 60 s, 400 kHz, 20 repeats
     check("worst summary line fits", len("200000 Bd 60000ms bw 999k x20") <= widths["text_summary"])
     lines = (re.findall(r"text_status\.set\(\"([^\"]*)\"", source) + re.findall(r"status\(\"([^\"]*)\"\)", source)
-             + re.findall(r"note = \"([^\"]*)\"", source) + strings("reasons"))
+             + re.findall(r"note = \"([^\"]*)\"", source))
     # "%" takes a number: 5 digits for milliseconds (60 s cap), 4 for the rest
     lines += [s.replace("%", "99999" if "ms" in s else "9999") for s in re.findall(r"fmt\(\"([^\"]*)\"", source)]
     for s in lines:
@@ -192,7 +192,7 @@ def main() -> int:
     values = (strings("error_names") + strings("crc_names") + strings("scrambler_names") + strings("line_names")
               + strings("profiles", satcore) + ["Manual", "Inverted", "Normal", "MSB first", "LSB first", "DEADBEEF",
                                                  "128 flags", "128 B", "N0CALL-15", "1023", "-50.0 kHz", "-2000 Hz/s",
-                                                 "900 s", "Linear", "LEO pass", "LEO: Repeat 0", "LEO: CUSTOM only"])
+                                                 "900 s", "Linear", "LEO pass", "LEO: Repeat 0"])
     row_labels = strings("row_labels")
     longest = max(map(len, row_labels)) + 1 + max(map(len, values))
     check(f"Data frame: longest label + longest value = {longest} characters fit 30", longest <= 30)
@@ -239,7 +239,7 @@ def main() -> int:
         while (n := app_key(order, where, f, "L", hidden)) is not None:
             f = n
             left.append(f)
-        check(f"{what}: Left from TX visits every field back to Region", left == shown[::-1])
+        check(f"{what}: Left from TX visits every field back to the first", left == shown[::-1])
         lines = sorted({where[c][1] for c in shown})
         for c in shown:
             for key in "UD":
@@ -253,7 +253,7 @@ def main() -> int:
                     near = min((abs(where[x][0] - where[c][0]), where[x][0]) for x in shown if where[x][1] == lines[row])
                     check(f"{what}: {key} from {c} goes to the nearest field of the next row ({n})",
                           where[n][1] == lines[row] and abs(where[n][0] - where[c][0]) == near[0])
-            check(f"{what}: Left from {c} hands on to Mayhem only on Region",
+            check(f"{what}: Left from {c} hands on to Mayhem only on the first field",
                   (app_key(order, where, c, "L", hidden) is None) == (c == shown[0]))
     enc = body_of(source, "bool SatelliteTxView::on_encoder(const EncoderEvent delta)")
     check("the encoder on the Frame button steps the profile (as on the Data frame screen)",
@@ -288,11 +288,6 @@ def main() -> int:
         for whole, tenth in re.findall(r"(?<![\w.\-])(\d+)(?:k(\d))?(?![\w.]| s)", name):
             shown = int(whole) * 1000 + int(tenth) * 100 if tenth else int(whole)
             check(f"preset '{name}': {shown} = {rate} Bd x {bps[mod]} bit", shown == int(rate) * bps[mod])
-
-    # The radio keeps the old region's frequency, gain and amp until it is
-    # reconfigured, so a region change must end a running TX first.
-    region_handler = re.search(r"options_region\.on_change = .*?\n    \};", source, re.S)
-    check("region change during TX calls stop_tx()", bool(region_handler) and "stop_tx()" in region_handler.group(0))
 
     patterns = re.search(r"frame_patterns\[\] = \{(.*?)\};", source).group(1).split(", ")
     check("preamble patterns: the saved indices 0 - 3 keep their meaning", patterns[:4] == ["0x55", "0xAA", "0x00", "0x7E"])
@@ -353,8 +348,8 @@ def main() -> int:
     for mode, shown in view_rows.items():
         check(f"Doppler screen in {mode}: {', '.join(shown)} fit the {visible} lines", len(shown) <= visible)
     rv0 = body_of(source, "std::string SatelliteTxView::row_value(Row row) const")
-    check("LEO that cannot go out says why: Repeat 0 in CUSTOM, the CUSTOM region elsewhere",
-          'return continuous() ? "LEO pass" : (lab_region() ? "LEO: Repeat 0" : "LEO: CUSTOM only");' in rv0 and 'doppler_mode == doppler_linear ? "Linear" : "Off"' in rv0)
+    check("LEO that cannot go out says why: Repeat 0",
+          'return continuous() ? "LEO pass" : "LEO: Repeat 0";' in rv0 and 'doppler_mode == doppler_linear ? "Linear" : "Off"' in rv0)
     check("an active Doppler mode is yellow (the receiver must track it), Off white",
           "case Row::Mode:\n            return doppler_mode ? nonstandard : standard;" in body_of(source, "Level SatelliteTxView::row_level(Row row) const"))
     view = source[source.index("DataFrameView::DataFrameView(NavigationView&"):source.index("std::string DataFrameView::title() const")]
@@ -380,37 +375,41 @@ def main() -> int:
     check("Doppler on: n/a modulations never, Linear with an offset or drift, LEO only in continuous TX with a peak",
           "can_doppler() && (doppler_mode == doppler_linear ? doppler_setting || drift_setting" in link_fn
           and ": doppler_mode == doppler_leo && continuous() && doppler_setting)" in link_fn)
-    # continuous TX: CUSTOM only, never saved, capped, and the guard checks the whole pass
-    check("continuous needs Repeat 0 and a lab region",
-          "return !repeat_setting && lab_region();" in body_of(source, "bool SatelliteTxView::continuous() const"))
-    check("Repeat 0 is offered only in a lab region",
-          "field_repeat.set_range(!lab_region(), 20);" in body_of(source, "void SatelliteTxView::update_gain_range()"))
+    # continuous TX: Repeat 0, never saved, capped
+    check("continuous is Repeat 0",
+          "return !repeat_setting;" in body_of(source, "bool SatelliteTxView::continuous() const"))
+    check("Repeat goes from 0 to 20", "NumberField field_repeat{{27 * 8, 120}, 2, {0, 20}, 1, ' ', false};" in header)
+    # no region, band, gain or duty limits; the frequency is the user's choice
+    check("no region limits left", not re.search(r"region|guard|verdict|deny", re.sub(r"/\*.*?\*/", "", source + header, flags=re.S), re.I))
+    check("the gain goes to the full 47 dB", "NumberField field_gain{{5 * 8, 162}, 2, {0, 47}, 1, ' ', false};" in header)
+    check("the RF amp is off at the start and follows its checkbox",
+          "transmitter_model.set_rf_amp(check_amp.value());" in tx and "check_amp.set_value(" not in source)
+    check("a settings file with an old region still loads: the key is just not read", '"region"' not in bindings)
+    check("Repeat 0 in a settings file starts as 1",
+          "if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;\n    field_repeat.set_value(repeat_setting, false);" in source)
     check("continuous is not saved", "if (!repeat_setting) repeat_setting = 1;" in body_of(source, "void SatelliteTxView::clean_for_file()"))
-    check("continuous is timed and charged as the 15 min cap",
-          "cont ? guard::continuous_cap_ms :" in tx and "guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont)" in tx)
-    sweep_fn = body_of(source, "guard::Sweep SatelliteTxView::sweep(")
-    check("the pass is swept from -peak to +peak",
-          "if (doppler_mode == doppler_leo) {\n        from = -to;" in sweep_fn and "from, to - from, 1000)" in sweep_fn)
-    check("Linear: the sweep walks the burst, or all 15 min of a continuous TX, clamped as the baseband does",
-          "continuous() ? guard::continuous_cap_ms : airtime_ms(l)" in sweep_fn
-          and "if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;" in sweep_fn
-          and "to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);" in sweep_fn)
-    check("summary, sweep, charge and progress all count the repeats the baseband plays",
+    check("a burst over 60 s is refused, continuous is timed as the 15 min cap",
+          "cont ? continuous_cap_ms : airtime_ms(l);" in tx
+          and re.search(r"if \(!cont && airtime > airtime_cap_ms\) \{\s*status\([^)]*\);\s*return;", tx) is not None
+          and "airtime_cap_ms = ::satellite_tx::max_airtime_s * 1000" in source
+          and "continuous_cap_ms = ::satellite_tx::max_continuous_s * 1000" in source)
+    check("summary, airtime and progress all count the repeats the baseband plays",
           "satcore::airtime_ms(l, stream_bits, repeat(), repeat_from)" in source and source.count("satcore::airtime_ms(") == 1
           and "stream_bits = build_stream();\n    repeat_from = satcore::repeat_from_bits(" in source
-          and "cont ? guard::continuous_cap_ms : airtime_ms(l)" in tx
+          and "cont ? continuous_cap_ms : airtime_ms(l)" in tx
           and "stream_bits + (stream_bits - repeat_from) * (repeat() - 1)" in tx and "(uint16_t)repeat_from});" in tx)
     check("the longest drift walk fits 32 bits", 2000 * 900000 + 50000 < 2**31)
     check("continuous: the bar shows the seconds against the 15 min cap",
-          "if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);" in body_of(source, "void SatelliteTxView::check_tx_timeout()")
+          "if (tx_continuous) tx_progress.set_value(elapsed / 1000);" in body_of(source, "void SatelliteTxView::check_tx_timeout()")
           and "cont ? ::satellite_tx::max_continuous_s :" in tx)
-    check("an early end gives back the time not sent",
-          "account_.end(chTimeNow());" in body_of(source, "void SatelliteTxView::stop_tx()"))
     timeout_fn = body_of(source, "void SatelliteTxView::check_tx_timeout()")
     check("no answer from the baseband within a second stops the TX",
-          "guard::tx_unanswered(now, tx_start_ms, tx_answered)" in timeout_fn and "TX stopped: baseband refused" in timeout_fn
+          "!tx_answered && elapsed >= tx_answer_ms;" in timeout_fn and "TX stopped: baseband refused" in timeout_fn
           and "tx_answered = true;" in body_of(source, "void SatelliteTxView::on_tx_progress(")
           and "tx_answered = false;" in tx)
+    check("a lost 'done' stops the TX half a second after the airtime",
+          "if (!refused && elapsed < tx_airtime_ms + tx_timeout_margin_ms) return;\n    stop_tx();" in timeout_fn
+          and "tx_timeout_margin_ms = 500;" in source and "tx_answer_ms = 1000;" in source)
     # The bottom line: the RF amp warning, else the slogan
     hint = body_of(source, "void SatelliteTxView::update_hint()")
     check("bottom line: the RF amp warning, else the slogan",
@@ -419,7 +418,7 @@ def main() -> int:
     check("the bottom line is yellow", "text_hint.set_style(Theme::getInstance()->fg_yellow);" in source)
     # The Doppler button: always "Doppler"; green on, red off, grey n/a (not focusable)
     refresh_fn = body_of(source, "void SatelliteTxView::refresh(bool keep_status)")
-    check("Doppler button: the word Doppler, set once", 'Button button_doppler{{21 * 8, 182, 8 * 8, 18}, "Doppler", false};' in header
+    check("Doppler button: the word Doppler, set once", 'Button button_doppler{{21 * 8, 162, 8 * 8, 18}, "Doppler", false};' in header
           and "button_doppler.set_text" not in source)
     check("Doppler button: not focusable where the modulation has none", "button_doppler.set_focusable(can);" in refresh_fn)
     check("Doppler button: grey n/a, green when it goes out, yellow when a mode is set but nothing goes out, red when Off",
@@ -444,7 +443,7 @@ def main() -> int:
     # no empty line where the payload note was: the Gain row follows the payload button
     pay = next(r for r in rs if r[0] == "button_payload")
     check("the Gain row follows the payload button without an empty line", amp[2] - (pay[2] + pay[4]) <= 4
-          and '{0, 182, "Gain"}' in source)
+          and '{0, 162, "Gain"}' in source)
     # payload note line gone: a cut payload still shows, empty and missing still refuse
     check("payload note line removed", "text_payload_note" not in header + source and "update_payload_note" not in header + source)
     check("a cut payload (frame, file size, file in CW) turns the payload button yellow; Morse text never",
@@ -487,8 +486,6 @@ def main() -> int:
                         shared) is not None)
     check("continuous: the cap ends it with its own message",
           'status("TX stopped: 15 min cap")' in body_of(source, "void SatelliteTxView::on_tx_progress("))
-    check("the guard sweep follows the same rule", "int32_t from = l.doppler ? (int32_t)doppler_setting : 0;" in body_of(source, "guard::Sweep SatelliteTxView::sweep(")
-          and "} else if (l.doppler) {" in body_of(source, "guard::Sweep SatelliteTxView::sweep("))
     # profiles are the standard frame plus damage: identity stays, Doppler is 0 unless set
     profile = body_of(source, "void SatelliteTxView::apply_profile(uint32_t index)")
     check("a profile keeps callsigns, SCID, VCID and counter", "frame_defaults(true)" in profile)
@@ -502,7 +499,6 @@ def main() -> int:
     check("polarity is in the flags check_link() sees", "flag::invert" in flags)
     start = body_of(source, "void SatelliteTxView::start_tx()")
     check("start_tx() sends the checked flags unchanged", "flag::invert" not in start and "l.flags," in start)
-    check("the TX guard sees the Doppler walk", "sweep(frequency, l)" in start and "sw.freq_hz" in start)
     ctor = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
     children = re.findall(r"&\w+", re.search(r"add_children\(\{(.*?)\}\);", ctor, re.S).group(1))
     check(f"each widget is added once ({len(children)})", len(children) == len(set(children)))
@@ -538,8 +534,6 @@ def main() -> int:
               all(any(a <= x < b for a, b in spans) for x in at))
     for fn in ("void SatelliteTxView::apply_preset(uint32_t index)", "void SatelliteTxView::rebuild()"):
         check(f"{fn.split('::')[-1]} keeps the Doppler fields", not re.search(r"doppler|drift_setting|pass_setting", body_of(source, fn)))
-    region_fn = re.search(r"options_region\.on_change = .*?\n    \};", source, re.S).group(0)
-    check("a region change keeps the Doppler fields", not re.search(r"doppler|drift_setting|pass_setting", region_fn))
     # a value typed on the screen comes back from the file unchanged
     for v in (10300, -10300, 50000, -50000, 100):
         check(f"offset {v} Hz survives the load check", v // 100 * 100 == v if v >= 0 else -((-v) // 100 * 100) == v)
@@ -558,8 +552,6 @@ def main() -> int:
           "shape_setting = (uint32_t)Shape::GaussBT05" in ctor and "shape_setting = (uint32_t)Shape::RRC035" in ctor)
     check("saved TC, AX100 or 4FSK fall back to the first preset",
           "Framing::RemovedTc" in ctor and "Framing::RemovedAx100" in ctor and "name[0]" in ctor)
-    check("fresh install and unknown region fall back to CUSTOM",
-          'fallback_region = find_region("CUSTOM")' in source and 'region_name{"CUSTOM"}' in header)
 
     print(f"{total - fails}/{total} PASS")
     return 1 if fails else 0
