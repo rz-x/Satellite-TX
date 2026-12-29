@@ -8,7 +8,7 @@ Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://r
 
 Manual: [install, use and decode Satellite TX](https://rdnsec.info/docs/satellite-tx/)
 
-Current version: **v2.4.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current release: **v2.4.0**, built on Mayhem 3.0. This page describes `main`, which already has the new transmitter bar. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -20,7 +20,7 @@ Current version: **v2.4.0**, built on Mayhem 3.0. What changed between versions:
   <img src="docs/images/satellite-tx/doppler.png" alt="Doppler screen in LEO pass mode" width="240">
 </p>
 
-Main screen in v2.4.0, Data frame screen and Doppler screen in v2.3.0.
+Main screen in `main` (after v2.4.0), Data frame screen and Doppler screen in v2.3.0.
 
 ## Why
 
@@ -153,12 +153,13 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 | Bitrate | Channel bit rate in bit/s. When the modulation changes, the nearest bit rate stays. Next to it: the pulse shape. |
 | Frame, Code | Framing and coding. Only the combinations that work are in the lists. |
 | Frame: ... | Shows the Data frame profile (`Manual` after a hand edit), coloured by the worst change: white standard, cyan custom, yellow non-standard, red corrupted. The encoder steps through the profiles; OK opens the Data frame screen for single values. With Morse and Carrier it reads `Data frame: n/a` in dim text and does nothing. |
-| Frequency | 1 MHz - 6 GHz, no blocked bands: check what you may use. Encoder to step, short press for the keypad, long press to edit single digits |
 | Payload | `Text`: up to 64 characters. A text or a file name with `=` is sent, but not restored at the next start. `File`: the first 512 bytes of any file, sent as they are. |
 | Repeat | 1 - 20 times back to back, or 0: continuous TX |
+| Doppler | Shows the mode. Green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
+| Frequency | In the bar at the bottom. 1 MHz - 6 GHz, no blocked bands: check what you may use. Encoder to step, short press for the keypad, long press to edit single digits. The field next to it is the step. |
 | Gain | TX VGA gain, 0 - 47 dB. Starts at 0 every time, it is not saved. |
-| RF amp | Off at every start |
-| Doppler | Right of RF amp: green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
+| Amp | RF amp, 0 or 14. Off at every start. |
+| START | Sends. It changes to STOP while the app sends. |
 
 - A payload longer than the frame takes is cut to fit. The payload button then turns
   yellow, as it does for a file in Morse (CW sends the text, not the file). With no file
@@ -170,9 +171,8 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 - The arrow keys move by rows: up and down go to the row above or below, left and right
   to the field before or after in reading order. Left or up on Preset goes to the back
   button.
-- The bottom line reads `Satellite modulation lab tool` in yellow. While the RF amp is on,
-  it shows `RF AMP ON: use attenuator` instead.
-- TX changes to STOP while the app sends.
+- The bar at the bottom is the standard one of Mayhem's transmit apps. Frequency, gain and
+  amp also change while the app sends. Gain and Amp change colour at high power.
 - On the keypad type the decimal point too (`10.`), otherwise the old fraction stays.
 
 ### Continuous TX
@@ -390,7 +390,7 @@ and some things are cut back because of them:
   them.
 - The line under the payload that showed the payload size was removed to make room for
   the Doppler screen. A cut payload still turns the payload button yellow.
-- Not everything fits in the 40 kB: the app uses 37804 of 40960 bytes. This
+- Not everything fits in the 40 kB: the app uses 36340 of 40960 bytes. This
   version keeps the most common modulations, shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
 - PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the

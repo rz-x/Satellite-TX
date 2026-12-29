@@ -66,6 +66,11 @@ def rects(header: str, labels: str = "") -> list[tuple[str, int, int, int, int]]
             else:
                 w, h = FONT_W * num(rest.split(",")[0]), 16
         out.append((name, x, y, w, h))
+    # the standard transmitter bar: 6 * 8 px high, its y counts from the
+    # bottom of the 320 px screen but is used below the title bar
+    bar = re.search(r"\n    TransmitterView (\w+)\{\s*\(int16_t\)UI_POS_Y_BOTTOM\((\d+)\)", header)
+    if bar:
+        out.append((bar.group(1), 0, 320 - 16 * int(bar.group(2)), WIDTH, 48))
     return out
 
 
@@ -109,9 +114,7 @@ def app_key(order: list, rs: dict, focus: str, key: str, hidden: set) -> str | N
             break
         if not pick or abs(rs[w][0] - here[0]) < abs(rs[pick][0] - here[0]):
             pick = w
-    if pick:
-        return pick
-    return None if step < 0 else focus
+    return pick
 
 
 def body_of(source: str, signature: str) -> str:
@@ -137,7 +140,7 @@ def main() -> int:
     frame_part = header[header.index("class DataFrameView"):header.index("class SatelliteTxView : public View")]
     labels = re.search(r"static const Label labels\[\] = \{(.*?)\n    \};", source, re.S).group(1)
     screens = {"main": rects(main_part, labels), "Data frame": rects(frame_part)}
-    check("found the widgets (at least 30 rectangles on the main screen)", len(screens["main"]) >= 30)
+    check("found the widgets (at least 25 rectangles on the main screen)", len(screens["main"]) >= 25)
     check("Data frame: the parameter list and the Defaults button", len(screens["Data frame"]) == 2)
     for screen, rs in screens.items():
         for name, x, y, w, h in rs:
@@ -231,7 +234,7 @@ def main() -> int:
         shown = [c for c in reading if c not in hidden]
         what = "with deviation" if not hidden else "without deviation"
         f, right = shown[0], [shown[0]]
-        while (n := app_key(order, where, f, "R", hidden)) not in (None, f):
+        while (n := app_key(order, where, f, "R", hidden)) is not None:
             f = n
             right.append(f)
         check(f"{what}: Right from the top visits every field once, in reading order", right == shown)
@@ -239,16 +242,15 @@ def main() -> int:
         while (n := app_key(order, where, f, "L", hidden)) is not None:
             f = n
             left.append(f)
-        check(f"{what}: Left from TX visits every field back to the first", left == shown[::-1])
+        check(f"{what}: Left from the last field visits every field back to the first", left == shown[::-1])
         lines = sorted({where[c][1] for c in shown})
         for c in shown:
             for key in "UD":
                 n = app_key(order, where, c, key, hidden)
                 row = lines.index(where[c][1]) + (1 if key == "D" else -1)
                 if n is None:
-                    check(f"{what}: only the top row hands Up on to Mayhem (to the back button)", row < 0)
-                elif n == c:
-                    check(f"{what}: only the bottom row stays on Down", row >= len(lines))
+                    check(f"{what}: only the top row (to the back button) and the bottom row (to the bar) hand {key} on to Mayhem",
+                          row < 0 or row >= len(lines))
                 else:
                     near = min((abs(where[x][0] - where[c][0]), where[x][0]) for x in shown if where[x][1] == lines[row])
                     check(f"{what}: {key} from {c} goes to the nearest field of the next row ({n})",
@@ -378,12 +380,27 @@ def main() -> int:
     # continuous TX: Repeat 0, never saved, capped
     check("continuous is Repeat 0",
           "return !repeat_setting;" in body_of(source, "bool SatelliteTxView::continuous() const"))
-    check("Repeat goes from 0 to 20", "NumberField field_repeat{{27 * 8, 120}, 2, {0, 20}, 1, ' ', false};" in header)
+    check("Repeat goes from 0 to 20", "NumberField field_repeat{{27 * 8, 100}, 2, {0, 20}, 1, ' ', false};" in header)
     # no region, band, gain or duty limits; the frequency is the user's choice
     check("no region limits left", not re.search(r"region|guard|verdict|deny", re.sub(r"/\*.*?\*/", "", source + header, flags=re.S), re.I))
-    check("the gain goes to the full 47 dB", "NumberField field_gain{{5 * 8, 162}, 2, {0, 47}, 1, ' ', false};" in header)
-    check("the RF amp is off at the start and follows its checkbox",
-          "transmitter_model.set_rf_amp(check_amp.value());" in tx and "check_amp.set_value(" not in source)
+    # frequency, step, gain, amp and START are Mayhem's own bar
+    check("the standard transmitter bar, without the bandwidth field",
+          re.search(r"TransmitterView tx_view\{\s*\(int16_t\)UI_POS_Y_BOTTOM\(4\),\s*25000,\s*0\};", header) is not None)
+    ctor_now = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
+    check("every start is at gain 0 with the amp off",
+          "transmitter_model.set_tx_gain(0);\n    transmitter_model.set_rf_amp(false);" in ctor_now
+          and "set_tx_gain" not in tx and "set_rf_amp" not in tx)
+    check("START and STOP are wired to the bar",
+          re.search(r"tx_view\.on_start = \[this\]\(\) \{\s*start_tx\(\);", ctor_now) is not None
+          and re.search(r"tx_view\.on_stop = \[this\]\(\) \{\s*stop_tx\(\);", ctor_now) is not None)
+    check("Back from the frequency keypad stays on the frequency, not on Preset or START",
+          re.search(r"return_focus = context\(\)\.focus_manager\(\)\.focus_widget\(\);[^\n]*\n\s*auto keypad = ", ctor_now) is not None)
+    check("the status line leaves frequency and gain to the bar", "tx_gain()" not in source and "to_string_short_freq" not in source)
+    check("the bar shows STOP only while the radio sends",
+          "tx_view.set_transmitting(true);" in tx and source.count("tx_view.set_transmitting(true);") == 1
+          and "tx_view.set_transmitting(false);" in body_of(source, "void SatelliteTxView::stop_tx()"))
+    check("the amp is off for the next app",
+          "transmitter_model.set_rf_amp(false);" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
     check("a settings file with an old region still loads: the key is just not read", '"region"' not in bindings)
     check("Repeat 0 in a settings file starts as 1",
           "if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;\n    field_repeat.set_value(repeat_setting, false);" in source)
@@ -410,27 +427,19 @@ def main() -> int:
     check("a lost 'done' stops the TX half a second after the airtime",
           "if (!refused && elapsed < tx_airtime_ms + tx_timeout_margin_ms) return;\n    stop_tx();" in timeout_fn
           and "tx_timeout_margin_ms = 500;" in source and "tx_answer_ms = 1000;" in source)
-    # The bottom line: the RF amp warning, else the slogan
-    hint = body_of(source, "void SatelliteTxView::update_hint()")
-    check("bottom line: the RF amp warning, else the slogan",
-          'text_hint.set(check_amp.value() ? "RF AMP ON: use attenuator" : "Satellite modulation lab tool");' in hint)
-    check("bottom line follows every change", "update_hint();" in body_of(source, "void SatelliteTxView::refresh(bool keep_status)"))
+    check("the line above the bar is the slogan", '"Satellite modulation lab tool"};' in header and "text_hint.set(" not in source)
     check("the bottom line is yellow", "text_hint.set_style(Theme::getInstance()->fg_yellow);" in source)
-    # The Doppler button: always "Doppler"; green on, red off, grey n/a (not focusable)
+    # The Doppler button: shows the mode; green on, red off, grey n/a (not focusable)
     refresh_fn = body_of(source, "void SatelliteTxView::refresh(bool keep_status)")
-    check("Doppler button: the word Doppler, set once", 'Button button_doppler{{21 * 8, 162, 8 * 8, 18}, "Doppler", false};' in header
-          and "button_doppler.set_text" not in source)
+    check("Doppler button: shows the mode, or n/a",
+          'button_doppler.set_text("Doppler: " + (can ? row_value(Row::Mode) : std::string{"n/a"}));' in refresh_fn)
     check("Doppler button: not focusable where the modulation has none", "button_doppler.set_focusable(can);" in refresh_fn)
     check("Doppler button: grey n/a, green when it goes out, yellow when a mode is set but nothing goes out, red when Off",
           "button_doppler.set_style(!can ? theme->fg_dark : (l.doppler ? theme->fg_green : (doppler_mode ? theme->fg_yellow : theme->fg_red)));"
           in refresh_fn)
     check("n/a buttons use fg_dark: fg_medium is the button face colour and hides the text",
           not re.search(r"set_style\([^;]*fg_medium", refresh_fn) and "button_frame.set_style(frame_screen ? level_style(level) : theme->fg_dark);" in refresh_fn)
-    check("'Doppler' fits button_doppler", len("Doppler") <= widths["button_doppler"] and widths["button_doppler"] <= len("Doppler") + 1)
-    amp = next(r for r in rs if r[0] == "check_amp")
-    dop = next(r for r in rs if r[0] == "button_doppler")
-    amp_text_end = amp[1] + 16 + len("RF amp") * FONT_W  # small checkbox: 16 px box, then the label
-    check(f"a clear gap after the RF amp label ({dop[1] - amp_text_end} px)", dop[1] - amp_text_end >= FONT_W)
+    check("'Doppler: LEO: Repeat 0' fits button_doppler", len("Doppler: LEO: Repeat 0") <= widths["button_doppler"])
     check("level 0 (standard) is white, not Mayhem's grey fg_light",
           "const Style* const styles[] = {theme->bg_darkest, theme->fg_cyan, theme->fg_yellow, theme->fg_red};" in source)
     btn = source[source.index("button_doppler.on_select = [this](Button&) {"):]
@@ -438,12 +447,6 @@ def main() -> int:
     check("Doppler button: OK or a tap opens the Doppler screen, not during TX and not when n/a",
           "if (tx_active || !can_doppler()) return;" in btn and "nav_.push<DataFrameView>(*this, true);" in btn
           and "nav_.push<DataFrameView>(*this, false);" in source)
-    check("Doppler button sits right of RF amp on the Gain row", order.index("button_doppler") == order.index("check_amp") + 1
-          and where["button_doppler"][1] == where["check_amp"][1])
-    # no empty line where the payload note was: the Gain row follows the payload button
-    pay = next(r for r in rs if r[0] == "button_payload")
-    check("the Gain row follows the payload button without an empty line", amp[2] - (pay[2] + pay[4]) <= 4
-          and '{0, 162, "Gain"}' in source)
     # payload note line gone: a cut payload still shows, empty and missing still refuse
     check("payload note line removed", "text_payload_note" not in header + source and "update_payload_note" not in header + source)
     check("a cut payload (frame, file size, file in CW) turns the payload button yellow; Morse text never",
@@ -477,8 +480,8 @@ def main() -> int:
     check("any frame row edit makes the profile Manual",
           "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_step(Row row, int delta)")
           and "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_select(Row row)"))
-    check("clean_for_file changes nothing but the frame rows, the sync word and Repeat",
-          set(re.findall(r"(\w+) = ", clean)) <= {"repeat_setting"} and set(re.findall(r"(\w+)\.clear\(\)", clean)) <= {"sync_setting"})
+    check("clean_for_file changes nothing but the frequency, the frame rows, the sync word and Repeat",
+          set(re.findall(r"(\w+) = ", clean)) <= {"repeat_setting", "frequency_setting"} and set(re.findall(r"(\w+)\.clear\(\)", clean)) <= {"sync_setting"})
     shared = (APP.parent.parent / "app_settings.cpp").read_text(encoding="utf-8")
     check("SettingsManager::save() does what the destructor does",
           re.search(r"SettingsManager::~SettingsManager\(\) \{\s*save\(\);\s*\}", shared) is not None
@@ -502,8 +505,9 @@ def main() -> int:
     ctor = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
     children = re.findall(r"&\w+", re.search(r"add_children\(\{(.*?)\}\);", ctor, re.S).group(1))
     check(f"each widget is added once ({len(children)})", len(children) == len(set(children)))
-    check("the gain is not saved and starts at 0", "&SatelliteTxView::gain_setting" not in bindings
-          and re.search(r"uint32_t gain_setting\{0\};", (APP / "ui_satellite_tx.hpp").read_text(encoding="utf-8")))
+    check("the gain is not saved", "gain" not in bindings)
+    check("the frequency of the bar is what the settings file gets",
+          "frequency_setting = transmitter_model.target_frequency();" in clean)
     build = body_of(source, "void SatelliteTxView::rebuild()")
     check("the deviation follows the bitrate: rebuild() sees the old symbol rate",
           "bind(options_rate, bitrate_setting);" in ctor

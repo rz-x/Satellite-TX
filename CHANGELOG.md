@@ -3,6 +3,30 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## Unreleased
+
+Changes asked for in the review of the Mayhem pull request.
+
+### Changed
+
+- The main screen has the standard transmitter bar of Mayhem at the bottom: frequency, step,
+  gain, amp and START in one place. The own fields for these and the TX button are gone.
+- Frequency, gain and amp now also change during a transmission, as in the other apps. The
+  status line shows only the airtime.
+- The Doppler button is as wide as the screen and shows the mode.
+- `tier.txt` is `0`, without `slim`. The app is small enough without it, and the firmware
+  has more free flash.
+
+### Removed
+
+- The line `RF AMP ON: use attenuator`. The bar shows high power in colour.
+
+### Verified
+
+On a HackRF One r9 with a PortaPack at 0 dB gain, received with an RTL-SDR and decoded with
+RFCore: AX.25 GFSK 9600 G3RUH, GMSK CCSDS at 4800 and QPSK 38k4 CCSDS RS+CC, 10 of 10 frames
+each.
+
 ## v2.4.0 - 2026-12-29
 
 Changes asked for in the review of the Mayhem pull request.
