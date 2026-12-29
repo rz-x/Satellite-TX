@@ -45,7 +45,8 @@ and it does not check the frequency or the power.
 - The baseband must finish each sample in time (2.28 MS/s, 200 MHz M4). RRC and Gauss
   shaping therefore cap the symbol rate below the general limit (README, What it sends);
   app and baseband apply the same rule.
-- Gain starts at 0 and the RF amp is off at every start, whatever was saved.
+- Gain and RF amp are saved. The app starts with the last values, so check them before START.
+  At the first start the gain is 0 and the RF amp is off.
 - 60 s per transmission at most. Continuous TX (Repeat 0) runs for 15 minutes at most: the
   baseband counts the samples and stops on its own, and the app stops the radio 500 ms after
   that if the end message is lost. Repeat 0 is never saved, so a restart is back on 1.

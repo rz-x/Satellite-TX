@@ -3,6 +3,15 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.5.1 - 2026-12-29
+
+Asked for in the review of the Mayhem pull request.
+
+### Changed
+
+- Gain and RF amp are saved, and the app starts with the last values. Before, every start
+  was at gain 0 with the RF amp off. The first start still is. Check both before START.
+
 ## v2.5.0 - 2026-12-29
 
 Changes asked for in the review of the Mayhem pull request.

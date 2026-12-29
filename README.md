@@ -8,7 +8,7 @@ Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://r
 
 Manual: [install, use and decode Satellite TX](https://rdnsec.info/docs/satellite-tx/)
 
-Current version: **v2.5.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.5.1**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -157,8 +157,8 @@ screen holds the frame details and the Doppler screen holds the Doppler.
 | Repeat | 1 - 20 times back to back, or 0: continuous TX |
 | Doppler | Shows the mode. Green when Doppler goes out, yellow when a mode is set but nothing goes out (LEO pass without continuous TX, or Linear with offset and drift 0), red when Mode is Off, grey when the modulation has no Doppler (the arrows skip it). OK or a tap opens the [Doppler](#doppler) screen, where the values are. |
 | Frequency | In the bar at the bottom. 1 MHz - 6 GHz, no blocked bands: check what you may use. Encoder to step, short press for the keypad, long press to edit single digits. The field next to it is the step. |
-| Gain | TX VGA gain, 0 - 47 dB. Starts at 0 every time, it is not saved. |
-| Amp | RF amp, 0 or 14. Off at every start. |
+| Gain | TX VGA gain, 0 - 47 dB. Saved: the app starts with the last value. The first start is at 0. |
+| Amp | RF amp, 0 or 14. Saved like the gain; off at the first start. |
 | START | Sends. It changes to STOP while the app sends. |
 
 - A payload longer than the frame takes is cut to fit. The payload button then turns
@@ -390,7 +390,7 @@ and some things are cut back because of them:
   them.
 - The line under the payload that showed the payload size was removed to make room for
   the Doppler screen. A cut payload still turns the payload button yellow.
-- Not everything fits in the 40 kB: the app uses 36340 of 40960 bytes. This
+- Not everything fits in the 40 kB: the app uses 36424 of 40960 bytes. This
   version keeps the most common modulations, shapes and framings; the list of what was removed is at the top of this file.
 - One frame per burst. Several frames with counters did not fit in memory.
 - PCM/PSK/PM (PM on a subcarrier) was removed to make room for continuous TX. PCM/PM on the
