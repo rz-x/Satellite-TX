@@ -8,7 +8,7 @@ Full write-up: [Satellite TX - a satellite modulation tool for HackRF](https://r
 
 Manual: [install, use and decode Satellite TX](https://rdnsec.info/docs/satellite-tx/)
 
-Current release: **v2.4.0**, built on Mayhem 3.0. This page describes `main`, which already has the new transmitter bar. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
+Current version: **v2.5.0**, built on Mayhem 3.0. What changed between versions: [CHANGELOG.md](CHANGELOG.md)
 
 ![HackRF with PortaPack running Satellite TX, an RTL-SDR V4 receiving the burst, and SSIFT on the laptop](docs/images/satellite-tx/bench.jpeg)
 
@@ -20,7 +20,7 @@ Current release: **v2.4.0**, built on Mayhem 3.0. This page describes `main`, wh
   <img src="docs/images/satellite-tx/doppler.png" alt="Doppler screen in LEO pass mode" width="240">
 </p>
 
-Main screen in `main` (after v2.4.0), Data frame screen and Doppler screen in v2.3.0.
+Main screen in v2.5.0, Data frame screen and Doppler screen in v2.3.0.
 
 ## Why
 

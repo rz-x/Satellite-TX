@@ -3,7 +3,7 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
-## Unreleased
+## v2.5.0 - 2026-12-29
 
 Changes asked for in the review of the Mayhem pull request.
 
@@ -14,6 +14,7 @@ Changes asked for in the review of the Mayhem pull request.
 - Frequency, gain and amp now also change during a transmission, as in the other apps. The
   status line shows only the airtime.
 - The Doppler button is as wide as the screen and shows the mode.
+- Built on upstream `next` at `43d43f55`.
 - `tier.txt` is `0`, without `slim`. The app is small enough without it, and the firmware
   has more free flash.
 
