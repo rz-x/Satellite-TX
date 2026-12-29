@@ -387,9 +387,9 @@ def main() -> int:
     check("the standard transmitter bar, without the bandwidth field",
           re.search(r"TransmitterView tx_view\{\s*\(int16_t\)UI_POS_Y_BOTTOM\(4\),\s*25000,\s*0\};", header) is not None)
     ctor_now = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
-    check("gain and amp come back from the settings file",
-          "transmitter_model.set_tx_gain(std::min<uint32_t>(gain_setting, 47));\n    transmitter_model.set_rf_amp(amp_setting);" in ctor_now
-          and "set_tx_gain" not in tx and "set_rf_amp" not in tx)
+    check("frequency, gain and amp are left to the transmitter model and its settings",
+          "app_settings::Mode::TX, bindings()" in header
+          and not re.search(r"set_tx_gain|set_rf_amp|frequency_setting|gain_setting|amp_setting", source + header))
     check("START and STOP are wired to the bar",
           re.search(r"tx_view\.on_start = \[this\]\(\) \{\s*start_tx\(\);", ctor_now) is not None
           and re.search(r"tx_view\.on_stop = \[this\]\(\) \{\s*stop_tx\(\);", ctor_now) is not None)
@@ -400,8 +400,6 @@ def main() -> int:
     check("the bar shows STOP only while the radio sends",
           "tx_view.set_transmitting(true);" in tx and source.count("tx_view.set_transmitting(true);") == 1
           and "tx_view.set_transmitting(false);" in body_of(source, "void SatelliteTxView::stop_tx()"))
-    check("the amp is off for the next app",
-          "transmitter_model.set_rf_amp(false);" in body_of(source, "SatelliteTxView::~SatelliteTxView()"))
     check("a settings file with an old region still loads: the key is just not read", '"region"' not in bindings)
     check("Repeat 0 in a settings file starts as 1",
           "if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;\n    field_repeat.set_value(repeat_setting, false);" in source)
@@ -481,8 +479,8 @@ def main() -> int:
     check("any frame row edit makes the profile Manual",
           "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_step(Row row, int delta)")
           and "profile_setting = manual_profile;" in body_of(source, "void SatelliteTxView::row_select(Row row)"))
-    check("clean_for_file changes nothing but the values of the bar, the frame rows, the sync word and Repeat",
-          set(re.findall(r"(\w+) = ", clean)) <= {"repeat_setting", "frequency_setting", "gain_setting", "amp_setting"} and set(re.findall(r"(\w+)\.clear\(\)", clean)) <= {"sync_setting"})
+    check("clean_for_file changes nothing but the frame rows, the sync word and Repeat",
+          set(re.findall(r"(\w+) = ", clean)) <= {"repeat_setting"} and set(re.findall(r"(\w+)\.clear\(\)", clean)) <= {"sync_setting"})
     shared = (APP.parent.parent / "app_settings.cpp").read_text(encoding="utf-8")
     check("SettingsManager::save() does what the destructor does",
           re.search(r"SettingsManager::~SettingsManager\(\) \{\s*save\(\);\s*\}", shared) is not None
@@ -506,14 +504,6 @@ def main() -> int:
     ctor = source[source.index("SatelliteTxView::SatelliteTxView(NavigationView& nav)"):source.index("SatelliteTxView::~SatelliteTxView()")]
     children = re.findall(r"&\w+", re.search(r"add_children\(\{(.*?)\}\);", ctor, re.S).group(1))
     check(f"each widget is added once ({len(children)})", len(children) == len(set(children)))
-    check("gain and amp are saved, and a first start is at 0 with the amp off",
-          "&SatelliteTxView::gain_setting" in bindings and "&SatelliteTxView::amp_setting" in bindings
-          and "uint32_t gain_setting{0};" in header and "uint32_t amp_setting{0};" in header
-          and "gain_setting = transmitter_model.tx_gain();" in clean and "amp_setting = transmitter_model.rf_amp();" in clean)
-    check("the amp is saved before it is switched off at the exit",
-          -1 < (d := body_of(source, "SatelliteTxView::~SatelliteTxView()")).find("clean_for_file();") < d.find("set_rf_amp(false);"))
-    check("the frequency of the bar is what the settings file gets",
-          "frequency_setting = transmitter_model.target_frequency();" in clean)
     build = body_of(source, "void SatelliteTxView::rebuild()")
     check("the deviation follows the bitrate: rebuild() sees the old symbol rate",
           "bind(options_rate, bitrate_setting);" in ctor

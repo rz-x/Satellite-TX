@@ -3,6 +3,18 @@
 Changes to Satellite TX. The rest of this repository is PortaPack Mayhem; its history is in
 the [upstream project](https://github.com/portapack-mayhem/mayhem-firmware).
 
+## v2.5.2 - 2026-12-29
+
+Asked for in the review of the Mayhem pull request.
+
+### Changed
+
+- Frequency, gain and RF amp are saved by Mayhem's own settings for transmit apps, not by
+  the app. Set them once after the update: the old values are not read.
+- The first start is at 35 dB gain (16 dB on the Pro), the default of Mayhem, with the RF
+  amp off. The first start after the update too. Before, it
+  was at 0 dB. Check both before START.
+
 ## v2.5.1 - 2026-12-29
 
 Asked for in the review of the Mayhem pull request.
